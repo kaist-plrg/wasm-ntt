@@ -100,6 +100,7 @@ let bytes_of_text (add : value -> unit) (at : region) (targs : targ list)
              (NumV (`Nat (Bigint.of_int (Char.code byte)))))
     |> List.of_seq
   in
+  List.iter add bytes;
   let value =
     Value.Make.mk no_region (Il.IterT (byte_typ $ no_region, Il.List))
       (ListV (Value_array.of_list bytes))

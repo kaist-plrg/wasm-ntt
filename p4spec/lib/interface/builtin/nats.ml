@@ -302,6 +302,19 @@ let add_value add value =
   add value;
   value
 
+(* Registers every node of a freshly built value, children first. A value
+   from il_of_num or il_of_vec is a whole tree, and a rule may later take it
+   apart, so its components must be known to the observer as well. *)
+let rec add_value_tree add value =
+  (match value.it with
+  | StructV fields -> List.iter (fun (_, child) -> add_value_tree add child) fields
+  | CaseV case -> List.iter (add_value_tree add) (Domain.Mixfix.args case)
+  | TupleV values -> List.iter (add_value_tree add) values
+  | OptV (Some child) -> add_value_tree add child
+  | ListV values -> Value_array.iter (add_value_tree add) values
+  | BoolV _ | NumV _ | TextV _ | OptV None | FuncV _ | ExternV _ -> ());
+  add value
+
 let nat_value add z = wrap_num_v_nat (bigint_of_z z) |> add_value add
 
 let int_value add z = wrap_num_v_int (bigint_of_z z) |> add_value add
@@ -633,6 +646,7 @@ let bytes_of_i32 (add : value -> unit) (at : region) (targs : targ list)
     Value.make byte_typ (NumV (`Nat b))
   in
   let bytes = [ byte 0; byte 8; byte 16; byte 24 ] in
+  List.iter add bytes;
   let value =
     Value.make
       (Il.IterT (byte_typ $ no_region, Il.List))
@@ -679,6 +693,7 @@ let zero_bytes (add : value -> unit) (at : region) (targs : targ list)
   let n = Extract.one at values_input |> bigint_of_value |> Bigint.to_int_exn in
   let byte_typ = Il.VarT ("byte" $ no_region, []) in
   let zero = Value.make byte_typ (NumV (`Nat Bigint.zero)) in
+  add zero;
   let value =
     Value.make (Il.IterT (byte_typ $ no_region, Il.List))
       (ListV (Value_array.init n (fun _ -> zero)))
@@ -746,9 +761,15 @@ let replace_bytes (add : value -> unit) (at : region) (targs : targ list)
 let bool_value add b =
   value_of_bigint add (if b then Bigint.one else Bigint.zero)
 
-let num_value add num = il_of_num num |> add_value add
+let num_value add num =
+  let value = il_of_num num in
+  add_value_tree add value;
+  value
 
-let vec_value add vec = il_of_vec vec |> add_value add
+let vec_value add vec =
+  let value = il_of_vec vec in
+  add_value_tree add value;
+  value
 
 let numresult_value add num =
   [ Term "NumValue"; NT (num_value add num) ] #@ "numresult"
@@ -822,6 +843,7 @@ let bytes_value add bytes =
   let values =
     String.to_seq bytes |> Seq.map Char.code |> Seq.map byte_value |> List.of_seq
   in
+  List.iter add values;
   let value =
     Value.make byte_list_typ (ListV (Value_array.of_list values))
   in
