@@ -1158,7 +1158,7 @@ rule Step_plain_instr/memory-fill:
   -- if $(offset + n <= |STO.MEMS[ma].BYTES|)
   -- if byteval = $byte_of_i32(k)
   -- if b* = $repeat_byte(byteval, n)
-  -- if STO' = STO[ .MEMS[ma].BYTES = $replace_bytes(STO.MEMS[ma].BYTES, offset, b*) ]
+  -- if STO' = STO[ .MEMS[ma].BYTES[offset : n] = b* ]
 
 rule Step_plain_instr/memory-fill-oob:
   STO fr ((NumV num_n) :: (NumV (I32 k)) :: (NumV num_i) :: v*) |-
@@ -1176,8 +1176,8 @@ rule Step_plain_instr/memory-copy:
   -- if offset = $nat_of_num(num_d)
   -- if src = $nat_of_num(num_s)
   -- if $(offset + n <= |STO.MEMS[ma].BYTES|) /\ $(src + n <= |STO.MEMS[ma'].BYTES|)
-  -- if b* = $slice_bytes(STO.MEMS[ma'].BYTES, src, n)
-  -- if STO' = STO[ .MEMS[ma].BYTES = $replace_bytes(STO.MEMS[ma].BYTES, offset, b*) ]
+  -- if b* = STO.MEMS[ma'].BYTES[src : n]
+  -- if STO' = STO[ .MEMS[ma].BYTES[offset : n] = b* ]
 
 rule Step_plain_instr/memory-copy-oob:
   STO fr ((NumV num_n) :: (NumV num_s) :: (NumV num_d) :: v*) |-
@@ -1198,8 +1198,8 @@ rule Step_plain_instr/memory-init:
   -- if offset = $nat_of_num(num_d)
   -- if src = $nat_of_num(num_s)
   -- if $(offset + n <= |STO.MEMS[ma].BYTES|) /\ $(src + n <= |STO.DATAS[da].BYTES|)
-  -- if b* = $slice_bytes(STO.DATAS[da].BYTES, src, n)
-  -- if STO' = STO[ .MEMS[ma].BYTES = $replace_bytes(STO.MEMS[ma].BYTES, offset, b*) ]
+  -- if b* = STO.DATAS[da].BYTES[src : n]
+  -- if STO' = STO[ .MEMS[ma].BYTES[offset : n] = b* ]
 
 rule Step_plain_instr/memory-init-oob:
   STO fr ((NumV num_n) :: (NumV num_s) :: (NumV num_d) :: v*) |-
@@ -1622,7 +1622,7 @@ rule Step_plain_instr/store-num-generic:
   -- if nsize = $storeop_size(sop)
   -- if $(addrval + nsize <= |STO.MEMS[ma].BYTES|)
   -- if b* = $eval_store_num(sop, num_2)
-  -- if STO' = STO[ .MEMS[ma].BYTES = $replace_bytes(STO.MEMS[ma].BYTES, addrval, b*) ]
+  -- if STO' = STO[ .MEMS[ma].BYTES[addrval : nsize] = b* ]
 
 rule Step_plain_instr/store-num-oob:
   STO fr ((NumV num_2) :: (NumV num_1) :: v*) |- STORE x sop :
@@ -1656,7 +1656,7 @@ rule Step_plain_instr/store-vec-generic:
   -- if nsize = $vstoreop_size(vsop)
   -- if $(addrval + nsize <= |STO.MEMS[ma].BYTES|)
   -- if b* = $eval_store_vec(vsop, vec)
-  -- if STO' = STO[ .MEMS[ma].BYTES = $replace_bytes(STO.MEMS[ma].BYTES, addrval, b*) ]
+  -- if STO' = STO[ .MEMS[ma].BYTES[addrval : nsize] = b* ]
 
 rule Step_plain_instr/store-vec-oob:
   STO fr ((VecV vec) :: (NumV num) :: v*) |- VEC.STORE x vsop :
@@ -1690,7 +1690,7 @@ rule Step_plain_instr/store-vec-lane-generic:
   -- if nsize = $vlaneop_size(vlaneop)
   -- if $(addrval + nsize <= |STO.MEMS[ma].BYTES|)
   -- if b* = $eval_store_vec_lane(vlaneop, int_1, vec)
-  -- if STO' = STO[ .MEMS[ma].BYTES = $replace_bytes(STO.MEMS[ma].BYTES, addrval, b*) ]
+  -- if STO' = STO[ .MEMS[ma].BYTES[addrval : nsize] = b* ]
 
 rule Step_plain_instr/store-vec-lane-oob:
   STO fr ((VecV vec) :: (NumV num) :: v*) |-

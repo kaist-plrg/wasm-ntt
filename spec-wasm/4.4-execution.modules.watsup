@@ -283,7 +283,7 @@ rule Run_data/active:
   -- if b* = STO_eval.DATAS[da].BYTES
   -- if n = |b*|
   -- if $(offset + n <= |STO_eval.MEMS[ma].BYTES|)
-  -- if STO_1 = STO_eval[ .MEMS[ma].BYTES = $replace_bytes(STO_eval.MEMS[ma].BYTES, offset, b*) ]
+  -- if STO_1 = STO_eval[ .MEMS[ma].BYTES[offset : n] = b* ]
   -- if STO' = STO_1[ .DATAS[da].BYTES = eps ]
 
 rule Run_data/active-oob:
