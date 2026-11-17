@@ -1950,8 +1950,16 @@ let wasm_fuzzer_init ?(switches : Mutate.switches = Mutate.all_on)
   let fragments = wasm_harvest_fragments modes log_init phase switches in
   let mutation =
     Mutate.
-      { switches; fragments; splice_probability = Config.splice_probability }
+      {
+        switches;
+        fragments;
+        splice_probability = Config.splice_probability;
+        spec_nums = Spec_nums.boundaries spec;
+      }
   in
+  F.asprintf "[MUTATION] numbers from spec: %s"
+    (mutation.spec_nums |> List.map Bigint.to_string |> String.concat " ")
+  |> Logger.log modes.logmode log_init;
   (* The switches alone can overstate splicing: an enabled component with no
      harvested fragment never splices *)
   F.asprintf "[MUTATION] splicing in effect: %s"

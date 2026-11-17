@@ -138,72 +138,6 @@ let wrap_value (typ : typ') (value : value') : value =
 let wrap_value_opt (typ : typ') (value_opt : value' option) : value option =
   Option.map (wrap_value typ) value_opt
 
-type int_bounds = { min_value : Bigint.t; max_value : Bigint.t }
-
-type num_context = {
-  nat_bounds : int_bounds option;
-  int_bounds : int_bounds option;
-}
-
-let one = Bigint.of_int 1
-
-let max_i31 = Bigint.of_string "2147483647"
-
-let dedup_bigints (values : Bigint.t list) : Bigint.t list =
-  List.fold_left
-    (fun values_deduped value ->
-      if
-        List.exists
-          (fun value_deduped -> Bigint.compare value value_deduped = 0)
-          values_deduped
-      then values_deduped
-      else value :: values_deduped)
-    [] values
-  |> List.rev
-
-let max_bigint (a : Bigint.t) (b : Bigint.t) : Bigint.t =
-  if Bigint.compare a b < 0 then b else a
-
-let default_nat_values : Bigint.t list =
-  [ one; Bigint.of_int 32; Bigint.of_int 65536; max_i31 ]
-
-let default_int_values : Bigint.t list =
-  [ Bigint.of_int (-16); Bigint.of_int 0; Bigint.of_int 65536; max_i31 ]
-
-let input_nat_values_of_bounds (bounds : int_bounds option) : Bigint.t list =
-  match bounds with
-  | None -> []
-  | Some { min_value; max_value } ->
-      [
-        one;
-        Bigint.(min_value - one) |> max_bigint one;
-        Bigint.(max_value + one);
-        max_i31;
-      ]
-      |> dedup_bigints
-
-let input_int_values_of_bounds (bounds : int_bounds option) : Bigint.t list =
-  match bounds with
-  | None -> []
-  | Some { min_value; max_value } ->
-      [
-        Bigint.(min_value - of_int 1);
-        Bigint.of_int 0;
-        Bigint.(max_value + of_int 1);
-        max_i31;
-      ]
-      |> dedup_bigints
-
-let random_select_from_num_pools (values_default : Bigint.t list)
-    (values_input : Bigint.t list) : Bigint.t option =
-  let pools =
-    match values_input with
-    | [] -> [ values_default ]
-    | _ :: _ -> [ values_default; values_input ]
-  in
-  let* values = Rand.random_select pools in
-  Rand.random_select values
-
 let random_select_from_variant_pools (nottyps_nullary : nottyp' list)
     (nottyps_payload : nottyp' list) : nottyp' option =
   let pools =
@@ -216,84 +150,31 @@ let random_select_from_variant_pools (nottyps_nullary : nottyp' list)
 let nottyp_has_payload (nottyp : nottyp') : bool =
   match Mixfix.args nottyp with [] -> false | _ :: _ -> true
 
-let update_int_bounds (bounds : int_bounds option) (value : Bigint.t) :
-    int_bounds option =
-  let update_min current =
-    if Bigint.compare value current < 0 then value else current
-  in
-  let update_max current =
-    if Bigint.compare value current > 0 then value else current
-  in
-  match bounds with
-  | None -> Some { min_value = value; max_value = value }
-  | Some { min_value; max_value } ->
-      Some
-        { min_value = update_min min_value; max_value = update_max max_value }
-
 let collect_texts (vdg : Dep.Graph.t) : value' list =
   Dep.Graph.vids vdg
   |> List.filter_map (fun vid ->
          let* mirror, _ = Dep.Graph.find_node vdg vid in
          match mirror.it with TextN text -> Some (TextV text) | _ -> None)
 
-let collect_int_bounds (vdg : Dep.Graph.t) : int_bounds option =
-  Dep.Graph.vids vdg
-  |> List.fold_left
-       (fun bounds vid ->
-         match Dep.Graph.find_node vdg vid with
-         | Some (mirror, taint) when Dep.Node.is_source taint -> (
-             match mirror.it with
-             | NumN num -> Xl.Num.to_int num |> update_int_bounds bounds
-             | _ -> bounds)
-         | _ -> bounds)
-       None
-
-let collect_nat_bounds (vdg : Dep.Graph.t) : int_bounds option =
-  Dep.Graph.vids vdg
-  |> List.fold_left
-       (fun bounds vid ->
-         match Dep.Graph.find_node vdg vid with
-         | Some (mirror, taint) when Dep.Node.is_source taint -> (
-             match mirror.it with
-             | NumN num ->
-                 let value = Xl.Num.to_int num in
-                 if Bigint.compare value one >= 0 then
-                   update_int_bounds bounds value
-                 else bounds
-             | _ -> bounds)
-         | _ -> bounds)
-       None
-
-let collect_num_context (vdg : Dep.Graph.t) : num_context =
-  {
-    nat_bounds = collect_nat_bounds vdg;
-    int_bounds = collect_int_bounds vdg;
-  }
+let natv (n : Bigint.t) : value' = NumV (`Nat n)
+let intv (n : Bigint.t) : value' = NumV (`Int n)
+let default_nats = List.map (fun n -> natv (Bigint.of_int n)) [ 1; 4; 6; 8 ]
+let default_ints = List.map (fun n -> intv (Bigint.of_int n)) [ -2; 0; 2; 3 ]
 
 (* Type-driven mutation *)
 
 let rec gen_from_typ (depth : int) (tdenv : TDEnv.t) (texts : value' list)
-    (nums : num_context) (typ : typ) : value option =
-  if depth <= 0 then None else gen_from_typ' depth tdenv texts nums typ
+    (nats : value' list) (ints : value' list) (typ : typ) : value option =
+  if depth <= 0 then None else gen_from_typ' depth tdenv texts nats ints typ
 
 and gen_from_typ' (depth : int) (tdenv : TDEnv.t) (texts : value' list)
-    (nums : num_context) (typ : typ) : value option =
+    (nats : value' list) (ints : value' list) (typ : typ) : value option =
   let depth = depth - 1 in
   match typ.it with
   | BoolT ->
       [ BoolV true; BoolV false ] |> Rand.random_select |> wrap_value_opt typ.it
-  | NumT `NatT ->
-      let* value =
-        input_nat_values_of_bounds nums.nat_bounds
-        |> random_select_from_num_pools default_nat_values
-      in
-      NumV (`Nat value) |> Option.some |> wrap_value_opt typ.it
-  | NumT `IntT ->
-      let* value =
-        input_int_values_of_bounds nums.int_bounds
-        |> random_select_from_num_pools default_int_values
-      in
-      NumV (`Int value) |> Option.some |> wrap_value_opt typ.it
+  | NumT `NatT -> nats |> Rand.random_select |> wrap_value_opt typ.it
+  | NumT `IntT -> ints |> Rand.random_select |> wrap_value_opt typ.it
   | TextT -> texts |> Rand.random_select |> wrap_value_opt typ.it
   | VarT (tid, targs) -> (
       let td = TDEnv.find_opt tid tdenv in
@@ -303,13 +184,13 @@ and gen_from_typ' (depth : int) (tdenv : TDEnv.t) (texts : value' list)
           match td.it with
           | PlainT typ ->
               typ |> Type.Subst.subst_typ theta
-              |> gen_from_typ depth tdenv texts nums
+              |> gen_from_typ depth tdenv texts nats ints
           | StructT typfields ->
               let atoms, typs = List.split typfields in
               let* values =
                 typs
                 |> Type.Subst.subst_typs theta
-                |> gen_from_typs depth tdenv texts nums
+                |> gen_from_typs depth tdenv texts nats ints
               in
               let valuefields = List.combine atoms values in
               StructV valuefields |> Option.some |> wrap_value_opt typ.it
@@ -321,7 +202,7 @@ and gen_from_typ' (depth : int) (tdenv : TDEnv.t) (texts : value' list)
               in
               let expand_nottyp' nottyp' =
                 let mixop, typs = Mixfix.split nottyp' in
-                let* values = gen_from_typs depth tdenv texts nums typs in
+                let* values = gen_from_typs depth tdenv texts nats ints typs in
                 CaseV (Mixfix.fill mixop values) |> Option.some
               in
               let nottyps_nullary, nottyps_payload =
@@ -336,7 +217,9 @@ and gen_from_typ' (depth : int) (tdenv : TDEnv.t) (texts : value' list)
               expand_nottyp' nottyp' |> wrap_value_opt typ.it)
       | _ -> None)
   | TupleT typs_inner ->
-      let* values_inner = gen_from_typs depth tdenv texts nums typs_inner in
+      let* values_inner =
+        gen_from_typs depth tdenv texts nats ints typs_inner
+      in
       TupleV values_inner |> Option.some |> wrap_value_opt typ.it
   | IterT (_, Opt) when depth = 0 ->
       OptV None |> Option.some |> wrap_value_opt typ.it
@@ -345,7 +228,7 @@ and gen_from_typ' (depth : int) (tdenv : TDEnv.t) (texts : value' list)
         [
           OptV None |> Option.some;
           (let* value_inner =
-             gen_from_typ depth tdenv texts nums typ_inner
+             gen_from_typ depth tdenv texts nats ints typ_inner
            in
            OptV (Some value_inner) |> Option.some);
         ]
@@ -360,28 +243,30 @@ and gen_from_typ' (depth : int) (tdenv : TDEnv.t) (texts : value' list)
       let* len = Rand.random_select [ 2; 4; 8; 16 ] in
       let* values_inner =
         List.init len (fun _ -> typ_inner)
-        |> gen_from_typs depth tdenv texts nums
+        |> gen_from_typs depth tdenv texts nats ints
       in
       ListV (Value_array.of_list values_inner)
       |> Option.some |> wrap_value_opt typ.it
   | FuncT _ -> None
 
 and gen_from_typs (depth : int) (tdenv : TDEnv.t) (texts : value' list)
-    (nums : num_context) (typs : typ list) : value list option =
+    (nats : value' list) (ints : value' list) (typs : typ list) :
+    value list option =
   if depth <= 0 then None
   else
     List.fold_left
       (fun values_opt typ ->
         let* values = values_opt in
-        let* value = gen_from_typ depth tdenv texts nums typ in
+        let* value = gen_from_typ depth tdenv texts nats ints typ in
         Some (values @ [ value ]))
       (Some []) typs
 
 let mutate_type_driven (tdenv : TDEnv.t) (texts : value' list)
-    (nums : num_context) (value : value) : (kind * value) option =
+    (nats : value' list) (ints : value' list) (value : value) :
+    (kind * value) option =
   let typ = value.note.typ $ no_region in
-  let depth = Random.int 4 + 1 in
-  let value_opt = gen_from_typ depth tdenv texts nums typ in
+  let depth = Random.int 5 + 6 in
+  let value_opt = gen_from_typ depth tdenv texts nats ints typ in
   Option.map (fun value -> (GenFromTyp, value)) value_opt
 
 (* Constructor mutation *)
@@ -525,8 +410,8 @@ let mutate_list (value : value) : (kind * value) option =
   mutation ()
 
 let mutate_node (switches : switches) (tdenv : TDEnv.t) (mixopenv : MixopEnv.t)
-    (texts : value' list) (nums : num_context) (value : value) :
-    (kind * value) option =
+    (texts : value' list) (nats : value' list) (ints : value' list)
+    (value : value) : (kind * value) option =
   (* Disabled kinds are dropped before the random choice, so with every kind
      enabled the candidate list, and hence the random draw, is unchanged. *)
   let choose candidates =
@@ -538,7 +423,7 @@ let mutate_node (switches : switches) (tdenv : TDEnv.t) (mixopenv : MixopEnv.t)
     in
     mutation ()
   in
-  let type_driven () = mutate_type_driven tdenv texts nums value in
+  let type_driven () = mutate_type_driven tdenv texts nats ints value in
   match value.it with
   | ListV _ ->
       choose
@@ -555,8 +440,8 @@ let mutate_node (switches : switches) (tdenv : TDEnv.t) (mixopenv : MixopEnv.t)
   | _ -> if switches.gen_from_typ then type_driven () else None
 
 let mutate_walk (switches : switches) (tdenv : TDEnv.t) (mixopenv : MixopEnv.t)
-    (texts : value' list) (nums : num_context) (value : value) :
-    (kind * value) option =
+    (texts : value' list) (nats : value' list) (ints : value' list)
+    (value : value) : (kind * value) option =
   (* Compute the best path to a leaf node in the value subtree *)
   let key_max = ref min_float in
   let path_best = ref [] in
@@ -595,7 +480,9 @@ let mutate_walk (switches : switches) (tdenv : TDEnv.t) (mixopenv : MixopEnv.t)
     let typ = value.note.typ in
     match (path, value) with
     | [], value ->
-        let* kind, value = mutate_node switches tdenv mixopenv texts nums value in
+        let* kind, value =
+          mutate_node switches tdenv mixopenv texts nats ints value
+        in
         kind_found := kind |> Option.some;
         value |> Option.some
     | idx :: path, value -> (
@@ -746,13 +633,14 @@ let is_null_value (value : value) : bool =
   | _ -> false
 
 let gen_nullable_reftype (tdenv : TDEnv.t) (texts : value' list)
-    (nums : num_context) (reftype : value) : (value * value) option =
+    (nats : value' list) (ints : value' list) (reftype : value) :
+    (value * value) option =
   let typ = reftype.note.typ $ no_region in
   let rec attempt remaining =
     if remaining <= 0 then None
     else
       let depth = Random.int 4 + 3 in
-      match gen_from_typ' depth tdenv texts nums typ with
+      match gen_from_typ' depth tdenv texts nats ints typ with
       | Some reftype_new -> (
           match reftype_components reftype_new with
           | Some (null_new, heaptype_new)
@@ -992,11 +880,12 @@ let find_table_index_entry (vid_target : vid)
   |> List.find_opt (fun entry -> value_contains_vid vid_target entry.reftype)
 
 let mutate_module_table_reftype (tdenv : TDEnv.t) (texts : value' list)
-    (nums : num_context) (vid_target : vid) (module_ : value) : value option =
+    (nats : value' list) (ints : value' list) (vid_target : vid)
+    (module_ : value) : value option =
   let* ctx = module_table_context module_ in
   let* entry = find_table_index_entry vid_target ctx.table_index_space in
   let* reftype_new, heaptype_new =
-    gen_nullable_reftype tdenv texts nums entry.reftype
+    gen_nullable_reftype tdenv texts nats ints entry.reftype
   in
   let* imports_new, tables_new =
     match entry.origin with
@@ -1388,11 +1277,17 @@ type options = {
   switches : switches;
   fragments : fragments;
   splice_probability : float;
+  spec_nums : Bigint.t list;
 }
 
 (* Options that never splice: every kind is enabled but no fragment exists *)
 let default_options =
-  { switches = all_on; fragments = empty_fragments; splice_probability = 0.0 }
+  {
+    switches = all_on;
+    fragments = empty_fragments;
+    splice_probability = 0.0;
+    spec_nums = [];
+  }
 
 let splice_active (options : options) : bool =
   List.exists
@@ -1567,8 +1462,8 @@ let stack_splice (options : options) (tdenv : TDEnv.t) (value_program : value)
 (* Entry point for mutation *)
 
 let mutate (tdenv : TDEnv.t) (mixopenv : MixopEnv.t) (texts : value' list)
-    (nums : num_context) (vdg : Dep.Graph.t) (vid_source : vid) :
-    (kind * value * value) option =
+    (nats : value' list) (ints : value' list) (vdg : Dep.Graph.t)
+    (vid_source : vid) : (kind * value * value) option =
   (* Expand the node randomly *)
   let expansions =
     [
@@ -1586,13 +1481,13 @@ let mutate (tdenv : TDEnv.t) (mixopenv : MixopEnv.t) (texts : value' list)
   in
   (* Mutate the node *)
   let* kind, value_mutated =
-    mutate_walk all_on tdenv mixopenv texts nums value_to_mutate
+    mutate_walk all_on tdenv mixopenv texts nats ints value_to_mutate
   in
   (kind, value_to_mutate, value_mutated) |> Option.some
 
 let mutatew (options : options) (tdenv : TDEnv.t) (mixopenv : MixopEnv.t)
-    (texts : value' list) (nums : num_context) (vdg : Dep.Graph.t)
-    (vid_source : vid) : (kind * value * value) option =
+    (texts : value' list) (nats : value' list) (ints : value' list)
+    (vdg : Dep.Graph.t) (vid_source : vid) : (kind * value * value) option =
   let vid_to_mutate = vid_source in
   let value_to_mutate =
     Dep.Graph.reassemble_graph vdg VIdMap.empty vid_to_mutate
@@ -1605,7 +1500,7 @@ let mutatew (options : options) (tdenv : TDEnv.t) (mixopenv : MixopEnv.t)
       patch_program tdenv value_to_mutate value_program
     in
     let* kind, value_mutated =
-      mutate_walk options.switches tdenv mixopenv texts nums
+      mutate_walk options.switches tdenv mixopenv texts nats ints
         value_to_mutate_concrete
     in
     Some (kind, value_to_mutate_concrete, value_mutated)
@@ -1620,7 +1515,7 @@ let mutatew (options : options) (tdenv : TDEnv.t) (mixopenv : MixopEnv.t)
     | Some module_ -> (
         let module_concrete = patch_program tdenv module_ value_program in
         match
-          mutate_module_table_reftype tdenv texts nums vid_to_mutate
+          mutate_module_table_reftype tdenv texts nats ints vid_to_mutate
             module_concrete
         with
         | Some module_mutated ->
@@ -1644,10 +1539,11 @@ let mutates (fuel_mutate : int) (tdenv : TDEnv.t) (mixopenv : MixopEnv.t)
   (* Collect the text pool *)
   let texts = collect_texts vdg in
   let texts = texts @ [ TextV "lazy"; TextV "fox" ] in
-  let nums = collect_num_context vdg in
+  let nats = default_nats in
+  let ints = default_ints in
   (* Do mutations *)
   List.init fuel_mutate (fun _ ->
-      mutate tdenv mixopenv texts nums vdg vid_source)
+      mutate tdenv mixopenv texts nats ints vdg vid_source)
   |> List.filter_map Fun.id
 
 let mutatesw (options : options) (fuel_mutate : int) (tdenv : TDEnv.t)
@@ -1655,7 +1551,10 @@ let mutatesw (options : options) (fuel_mutate : int) (tdenv : TDEnv.t)
     (kind * value * value) list =
   let texts = collect_texts vdg in
   let texts = texts @ [ TextV "lazy"; TextV "fox" ] in
-  let nums = collect_num_context vdg in
+  let nats = List.map natv options.spec_nums in
+  let nats = nats @ default_nats in
+  let ints = List.map intv options.spec_nums in
+  let ints = ints @ default_ints in
   List.init fuel_mutate (fun _ ->
-      mutatew options tdenv mixopenv texts nums vdg vid_source)
+      mutatew options tdenv mixopenv texts nats ints vdg vid_source)
   |> List.filter_map Fun.id
