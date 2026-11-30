@@ -18,7 +18,7 @@ let make_env ~simulator ~spec =
   { simulator; spec; runtime = Harness.{ simulator } }
 
 let util_region (region : Wasm_interpreter.Source.region) =
-  let pos (position : Wasm_interpreter.Source.pos) =
+  let pos (position : Wasm_interpreter.Source.loc) =
     { file = position.file; line = position.line; column = position.column }
   in
   { left = pos region.left; right = pos region.right }

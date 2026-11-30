@@ -4,98 +4,43 @@
 
 syntax type = rectype
 
-syntax global = {
-  GTYPE globaltype,
-  GINIT const
-}
+syntax tag = Tag tagtype
 
-syntax local = {
-  LTYPE valtype
-}
+syntax global = Global globaltype const
 
-syntax table = {
-  TTYPE tabletype,
-  TINIT const
-}
+syntax memory = Memory memtype
 
-syntax memory = {
-  MTYPE memtype
-}
+syntax table = Table tabletype const
 
-syntax tag = {
-  TGTYPE typeidx
-}
+syntax local = Local valtype
 
-syntax func = {
-  FTYPE typeidx,
-  LOCALS local*,
-  BODY const
-}
+syntax func = Func typeidx local* instr*
 
-syntax start = {
-  SFUNC funcidx
-}
-
-syntax active = {
-  INDEX idx,
-  OFFSET const
-}
-
-syntax elemmode =
+syntax segmentmode =
   | Passive
-  | Active active
+  | Active idx const
   | Declarative
 
-syntax elem = {
-  ETYPE reftype,
-  EINIT const*,
-  EMODE elemmode
-}
+syntax data = Data text segmentmode
 
-syntax datamode =
-  | Passive
-  | Active active
+syntax elem = Elem reftype const* segmentmode
 
-syntax data = {
-  DINIT text,
-  DMODE datamode
-}
+syntax start = Start funcidx
 
-syntax importdesc =
-  | FuncImport typeidx
-  | TableImport tabletype
-  | MemImport memtype
-  | GlobalImport globaltype
-  | TagImport typeidx
+syntax export = Export name externidx
 
-syntax exportdesc =
-  | FuncExport funcidx
-  | TableExport tableidx
-  | MemExport memidx
-  | GlobalExport globalidx
-  | TagExport tagidx
-
-syntax import = {
-  MODULENAME name,
-  ITEMNAME name,
-  IDESC importdesc
-}
-
-syntax export = {
-  NAME name,
-  EDESC exportdesc
-}
+syntax import = Import name name externtype
 
 syntax module = {
   TYPES type*,
-  GLOBALS global*,
-  TABLES table*,
-  MEMS memory*,
   TAGS tag*,
+  GLOBALS global*,
+  MEMS memory*,
+  TABLES table*,
   FUNCS func*,
-  START start?,
-  ELEMS elem*,
   DATAS data*,
+  ELEMS elem*,
+  START start?,
   IMPORTS import*,
   EXPORTS export*
 }

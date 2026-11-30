@@ -5,10 +5,10 @@ open Util.Source
 
 module Script = Wasm_interpreter.Script
 module Ast = Wasm_interpreter.Ast
+module Convert = Wasm_interpreter.Convert
 module Custom = Wasm_interpreter.Custom
 module F32 = Wasm_interpreter.F32
 module F64 = Wasm_interpreter.F64
-module Run = Wasm_interpreter.Run
 module Types = Wasm_interpreter.Types
 module Utf8 = Wasm_interpreter.Utf8
 module V128 = Wasm_interpreter.V128
@@ -271,9 +271,6 @@ let runtime_vec vec =
 let runtime_ref ref_ =
   let ref_value =
     match ref_ with
-    | WasmValue.NullRef heaptype ->
-      case "refval"
-        [ Wrap.Term "NullRef"; Wrap.NT (Construct.il_of_heap_type heaptype) ]
     | Script.HostRef hostaddr ->
       case "refval"
         [ Wrap.Term "HostRef"; Wrap.NT (nat (Int32.to_int hostaddr)) ]
@@ -317,7 +314,7 @@ let export_inst name addr =
 let func_deftype params results =
   Types.(
     DefT
-      ( RecT [ SubT (Final, [], DefFuncT (FuncT (params, results))) ],
+      ( RecT [ SubT (Final, [], FuncT (params, results)) ],
         0l ))
 
 let host_func_decl name params =
@@ -563,6 +560,12 @@ let funcaddr_of_export at module_inst name =
   | Some ("FuncAddr", [ addr ]) -> addr
   | _ -> error at "export is not a function"
 
+let type_of_literal (literal : Script.literal) =
+  match literal.it with
+  | Script.ValLit value -> WasmValue.type_of_value value
+  | Script.NullLit heaptype ->
+      Types.RefT (Types.Null, WasmMatch.bot_of_heaptype [] heaptype)
+
 (* The reference interpreter checks the arguments of a script invoke against
    the function type before calling it and reports a mismatch as a script
    error. Invoke, like the abstract machine, assumes that they match: given
@@ -572,10 +575,10 @@ let check_invoke_arguments at store funcaddr (literals : Script.literal list) =
     match
       let funcs = field at "FUNCS" store |> as_list at in
       let funcinst = List.nth funcs (as_nat at funcaddr) in
-      Types.expand_def_type
+      Types.expand_deftype
         (Deconstruct.sl_to_def_type (field at "TYPE" funcinst))
     with
-    | Types.DefFuncT (Types.FuncT (params, _)) -> params
+    | Types.FuncT (params, _) -> params
     | _ -> error at "export is not a function"
     | exception (Failure message | Invalid_argument message) ->
         error at ("cannot read the function type: " ^ message)
@@ -585,7 +588,7 @@ let check_invoke_arguments at store funcaddr (literals : Script.literal list) =
   List.iter2
     (fun (literal : Script.literal) param ->
       match
-        WasmMatch.match_val_type [] (WasmValue.type_of_value literal.it) param
+        WasmMatch.match_valtype [] (type_of_literal literal) param
       with
       | true -> ()
       | false -> error at "wrong type of argument"
@@ -609,12 +612,13 @@ let global_value at store globaladdr =
   field at "VALUE" global
 
 let resolve_import at state (import : Ast.import) =
-  let module_key = key_of_name import.it.module_name in
+  let (Ast.Import (module_name, item_name, _)) = import.it in
+  let module_key = key_of_name module_name in
   match StringMap.find_opt module_key state.registry with
   | None ->
       Error (UnknownImport ("unknown import module " ^ module_key))
   | Some provider ->
-      let item_key = key_of_name import.it.item_name in
+      let item_key = key_of_name item_name in
       let exports = field at "EXPORTS" provider.module_inst |> as_list at in
       let matches export =
         field at "NAME" export |> as_text at = item_key
@@ -640,14 +644,28 @@ let externaddr_list externaddrs = list_value "externaddr" externaddrs
 
 let value_of_literal (literal : Script.literal) =
   match literal.it with
-  | WasmValue.Num num -> runtime_num num
-  | WasmValue.Vec vec -> runtime_vec vec
-  | WasmValue.Ref ref_ -> runtime_ref ref_
+  | Script.ValLit (WasmValue.Num num) -> runtime_num num
+  | Script.ValLit (WasmValue.Vec vec) -> runtime_vec vec
+  | Script.ValLit (WasmValue.Ref ref_) -> runtime_ref ref_
+  | Script.NullLit heaptype ->
+      case "value" [ Wrap.Term "RefV"; Wrap.NT (null_ref heaptype) ]
 
 let value_list values = list_value "value" values
 
+let rec run_definition (def : Script.definition) :
+    Ast.module_ * Custom.section list =
+  match def.it with
+  | Script.Textual (module_, custom) -> (module_, custom)
+  | Script.Encoded (name, bytes) ->
+      Wasm_interpreter.Decode.decode_with_custom name bytes.it
+  | Script.Quoted (_, text) ->
+      let _, def' =
+        Wasm_interpreter.Parse.Module.parse_string ~offset:text.at text.it
+      in
+      run_definition def'
+
 let module_entry_of_definition def =
-  let module_, custom = Run.run_definition def in
+  let module_, custom = run_definition def in
   { module_; custom; value = Construct.il_of_module module_ }
 
 let exec_outcome_of_value at value =
@@ -729,13 +747,16 @@ let vec_pat_matches (vec : WasmValue.vec) (pat : Script.vec_pat) =
     let extract =
       match shape with
       | V128.I8x16 () ->
-        fun v i -> WasmValue.I32 (V128.I8x16.extract_lane_s i v)
+        fun v i ->
+          WasmValue.I32 (Convert.I32_.extend_i8_s (V128.I8x16.extract_lane i v))
       | V128.I16x8 () ->
-        fun v i -> WasmValue.I32 (V128.I16x8.extract_lane_s i v)
+        fun v i ->
+          WasmValue.I32
+            (Convert.I32_.extend_i16_s (V128.I16x8.extract_lane i v))
       | V128.I32x4 () ->
-        fun v i -> WasmValue.I32 (V128.I32x4.extract_lane_s i v)
+        fun v i -> WasmValue.I32 (V128.I32x4.extract_lane i v)
       | V128.I64x2 () ->
-        fun v i -> WasmValue.I64 (V128.I64x2.extract_lane_s i v)
+        fun v i -> WasmValue.I64 (V128.I64x2.extract_lane i v)
       | V128.F32x4 () ->
         fun v i -> WasmValue.F32 (V128.F32x4.extract_lane i v)
       | V128.F64x2 () ->
@@ -757,11 +778,11 @@ let rec result_matches_value at got (expect : Script.result) =
       match vec_value got with
       | Some vec -> vec_pat_matches vec vecpat
       | None -> false)
-  | Script.RefResult Script.NullPat -> (
+  | Script.RefResult (Script.NullPat _) -> (
       match ref_case_tag got with
       | Some "NullRef" -> true
       | _ -> false)
-  | Script.RefResult (Script.RefPat { it = WasmValue.NullRef _; _ }) -> (
+  | Script.RefResult (Script.RefPat { it = WasmValue.NullRef; _ }) -> (
       match ref_case_tag got with
       | Some "NullRef" -> true
       | _ -> false)

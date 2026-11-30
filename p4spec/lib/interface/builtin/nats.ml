@@ -13,6 +13,7 @@ end
 module F32 = Wasm_interpreter.F32
 module F64 = Wasm_interpreter.F64
 module Ast = Wasm_interpreter.Ast
+module Convert = Wasm_interpreter.Convert
 module Eval_num = Wasm_interpreter.Eval_num
 module Eval_vec = Wasm_interpreter.Eval_vec
 module Ixx = Wasm_interpreter.Ixx
@@ -92,49 +93,49 @@ let sl_to_binop_hook : (value -> Ast.binop) ref =
 let sl_to_cvtop_hook : (value -> Ast.cvtop) ref =
   ref (fun _ -> wasm_hook_missing "sl_to_cvtop")
 
-let sl_to_vtestop_hook : (value -> Ast.vec_testop) ref =
+let sl_to_vtestop_hook : (value -> Ast.vtestop) ref =
   ref (fun _ -> wasm_hook_missing "sl_to_vtestop")
 
-let sl_to_vrelop_hook : (value -> Ast.vec_relop) ref =
+let sl_to_vrelop_hook : (value -> Ast.vrelop) ref =
   ref (fun _ -> wasm_hook_missing "sl_to_vrelop")
 
-let sl_to_vunop_hook : (value -> Ast.vec_unop) ref =
+let sl_to_vunop_hook : (value -> Ast.vunop) ref =
   ref (fun _ -> wasm_hook_missing "sl_to_vunop")
 
-let sl_to_vbinop_hook : (value -> Ast.vec_binop) ref =
+let sl_to_vbinop_hook : (value -> Ast.vbinop) ref =
   ref (fun _ -> wasm_hook_missing "sl_to_vbinop")
 
-let sl_to_vternop_hook : (value -> Ast.vec_ternop) ref =
+let sl_to_vternop_hook : (value -> Ast.vternop) ref =
   ref (fun _ -> wasm_hook_missing "sl_to_vternop")
 
-let sl_to_vcvtop_hook : (value -> Ast.vec_cvtop) ref =
+let sl_to_vcvtop_hook : (value -> Ast.vcvtop) ref =
   ref (fun _ -> wasm_hook_missing "sl_to_vcvtop")
 
-let sl_to_vshiftop_hook : (value -> Ast.vec_shiftop) ref =
+let sl_to_vshiftop_hook : (value -> Ast.vshiftop) ref =
   ref (fun _ -> wasm_hook_missing "sl_to_vshiftop")
 
-let sl_to_vbitmaskop_hook : (value -> Ast.vec_bitmaskop) ref =
+let sl_to_vbitmaskop_hook : (value -> Ast.vbitmaskop) ref =
   ref (fun _ -> wasm_hook_missing "sl_to_vbitmaskop")
 
-let sl_to_vvtestop_hook : (value -> Ast.vec_vtestop) ref =
+let sl_to_vvtestop_hook : (value -> Ast.vvtestop) ref =
   ref (fun _ -> wasm_hook_missing "sl_to_vvtestop")
 
-let sl_to_vvunop_hook : (value -> Ast.vec_vunop) ref =
+let sl_to_vvunop_hook : (value -> Ast.vvunop) ref =
   ref (fun _ -> wasm_hook_missing "sl_to_vvunop")
 
-let sl_to_vvbinop_hook : (value -> Ast.vec_vbinop) ref =
+let sl_to_vvbinop_hook : (value -> Ast.vvbinop) ref =
   ref (fun _ -> wasm_hook_missing "sl_to_vvbinop")
 
-let sl_to_vvternop_hook : (value -> Ast.vec_vternop) ref =
+let sl_to_vvternop_hook : (value -> Ast.vvternop) ref =
   ref (fun _ -> wasm_hook_missing "sl_to_vvternop")
 
-let sl_to_vsplatop_hook : (value -> Ast.vec_splatop) ref =
+let sl_to_vsplatop_hook : (value -> Ast.vsplatop) ref =
   ref (fun _ -> wasm_hook_missing "sl_to_vsplatop")
 
-let sl_to_vextractop_hook : (value -> Ast.vec_extractop) ref =
+let sl_to_vextractop_hook : (value -> Ast.vextractop) ref =
   ref (fun _ -> wasm_hook_missing "sl_to_vextractop")
 
-let sl_to_vreplaceop_hook : (value -> Ast.vec_replaceop) ref =
+let sl_to_vreplaceop_hook : (value -> Ast.vreplaceop) ref =
   ref (fun _ -> wasm_hook_missing "sl_to_vreplaceop")
 
 let sl_to_loadop_hook : (value -> Ast.loadop) ref =
@@ -143,13 +144,13 @@ let sl_to_loadop_hook : (value -> Ast.loadop) ref =
 let sl_to_storeop_hook : (value -> Ast.storeop) ref =
   ref (fun _ -> wasm_hook_missing "sl_to_storeop")
 
-let sl_to_vec_loadop_hook : (value -> Ast.vec_loadop) ref =
+let sl_to_vec_loadop_hook : (value -> Ast.vloadop) ref =
   ref (fun _ -> wasm_hook_missing "sl_to_vec_loadop")
 
-let sl_to_vec_storeop_hook : (value -> Ast.vec_storeop) ref =
+let sl_to_vec_storeop_hook : (value -> Ast.vstoreop) ref =
   ref (fun _ -> wasm_hook_missing "sl_to_vec_storeop")
 
-let sl_to_vec_laneop_hook : (value -> Ast.vec_laneop) ref =
+let sl_to_vec_laneop_hook : (value -> Ast.vlaneop) ref =
   ref (fun _ -> wasm_hook_missing "sl_to_vec_laneop")
 
 let set_wasm_hooks ~il_of_num ~il_of_vec ~sl_to_num ~sl_to_vec ~sl_to_testop
@@ -784,7 +785,7 @@ let eval_numresult add thunk =
     try `Value (thunk ()) with
     | Ixx.Overflow
     | Ixx.DivideByZero
-    | Ixx.InvalidConversion -> `Trap
+    | Convert.InvalidConversion -> `Trap
   with
   | `Value num -> numresult_value add num
   | `Trap -> numresult_trap add
@@ -910,7 +911,7 @@ let eval_vtestop add at targs values_input =
   trap_as_unmatch at (fun () ->
       let op, vec = Extract.two at values_input in
       bool_value add
-        (Eval_vec.eval_testop (sl_to_vtestop op)
+        (Eval_vec.eval_vtestop (sl_to_vtestop op)
            (sl_to_vec vec)))
 
 (* dec $eval_vrelop(vrelop_, vec_, vec_) : vec_ *)
@@ -920,7 +921,7 @@ let eval_vrelop add at targs values_input =
   trap_as_unmatch at (fun () ->
       let op, lhs, rhs = Extract.three at values_input in
       vec_value add
-        (Eval_vec.eval_relop (sl_to_vrelop op)
+        (Eval_vec.eval_vrelop (sl_to_vrelop op)
            (sl_to_vec lhs)
            (sl_to_vec rhs)))
 
@@ -931,7 +932,7 @@ let eval_vunop add at targs values_input =
   trap_as_unmatch at (fun () ->
       let op, vec = Extract.two at values_input in
       vec_value add
-        (Eval_vec.eval_unop (sl_to_vunop op)
+        (Eval_vec.eval_vunop (sl_to_vunop op)
            (sl_to_vec vec)))
 
 (* dec $eval_vbinop(vbinop_, vec_, vec_) : vec_ *)
@@ -941,7 +942,7 @@ let eval_vbinop add at targs values_input =
   trap_as_unmatch at (fun () ->
       let op, lhs, rhs = Extract.three at values_input in
       vec_value add
-        (Eval_vec.eval_binop (sl_to_vbinop op)
+        (Eval_vec.eval_vbinop (sl_to_vbinop op)
            (sl_to_vec lhs)
            (sl_to_vec rhs)))
 
@@ -952,7 +953,7 @@ let eval_vternop add at targs values_input =
   trap_as_unmatch at (fun () ->
       let op, v1, v2, v3 = Extract.four at values_input in
       vec_value add
-        (Eval_vec.eval_ternop (sl_to_vternop op)
+        (Eval_vec.eval_vternop (sl_to_vternop op)
            (sl_to_vec v1)
            (sl_to_vec v2)
            (sl_to_vec v3)))
@@ -964,7 +965,7 @@ let eval_vcvtop add at targs values_input =
   trap_as_unmatch at (fun () ->
       let op, vec = Extract.two at values_input in
       vec_value add
-        (Eval_vec.eval_cvtop (sl_to_vcvtop op)
+        (Eval_vec.eval_vcvtop (sl_to_vcvtop op)
            (sl_to_vec vec)))
 
 (* dec $eval_vshiftop(vshiftop_, vec_, num_) : vec_ *)
@@ -974,7 +975,7 @@ let eval_vshiftop add at targs values_input =
   trap_as_unmatch at (fun () ->
       let op, vec, num = Extract.three at values_input in
       vec_value add
-        (Eval_vec.eval_shiftop (sl_to_vshiftop op)
+        (Eval_vec.eval_vshiftop (sl_to_vshiftop op)
            (sl_to_vec vec)
            (sl_to_num num)))
 
@@ -985,7 +986,7 @@ let eval_vbitmaskop add at targs values_input =
   trap_as_unmatch at (fun () ->
       let op, vec = Extract.two at values_input in
       num_value add
-        (Eval_vec.eval_bitmaskop
+        (Eval_vec.eval_vbitmaskop
            (sl_to_vbitmaskop op)
            (sl_to_vec vec)))
 
@@ -996,7 +997,7 @@ let eval_vvtestop add at targs values_input =
   trap_as_unmatch at (fun () ->
       let op, vec = Extract.two at values_input in
       bool_value add
-        (Eval_vec.eval_vtestop (sl_to_vvtestop op)
+        (Eval_vec.eval_vvtestop (sl_to_vvtestop op)
            (sl_to_vec vec)))
 
 (* dec $eval_vvunop(vvunop_, vec_) : vec_ *)
@@ -1006,7 +1007,7 @@ let eval_vvunop add at targs values_input =
   trap_as_unmatch at (fun () ->
       let op, vec = Extract.two at values_input in
       vec_value add
-        (Eval_vec.eval_vunop (sl_to_vvunop op)
+        (Eval_vec.eval_vvunop (sl_to_vvunop op)
            (sl_to_vec vec)))
 
 (* dec $eval_vvbinop(vvbinop_, vec_, vec_) : vec_ *)
@@ -1016,7 +1017,7 @@ let eval_vvbinop add at targs values_input =
   trap_as_unmatch at (fun () ->
       let op, lhs, rhs = Extract.three at values_input in
       vec_value add
-        (Eval_vec.eval_vbinop (sl_to_vvbinop op)
+        (Eval_vec.eval_vvbinop (sl_to_vvbinop op)
            (sl_to_vec lhs)
            (sl_to_vec rhs)))
 
@@ -1027,7 +1028,7 @@ let eval_vvternop add at targs values_input =
   trap_as_unmatch at (fun () ->
       let op, v1, v2, v3 = Extract.four at values_input in
       vec_value add
-        (Eval_vec.eval_vternop (sl_to_vvternop op)
+        (Eval_vec.eval_vvternop (sl_to_vvternop op)
            (sl_to_vec v1)
            (sl_to_vec v2)
            (sl_to_vec v3)))
@@ -1039,7 +1040,7 @@ let eval_vsplatop add at targs values_input =
   trap_as_unmatch at (fun () ->
       let op, num = Extract.two at values_input in
       vec_value add
-        (Eval_vec.eval_splatop (sl_to_vsplatop op)
+        (Eval_vec.eval_vsplatop (sl_to_vsplatop op)
            (sl_to_num num)))
 
 (* dec $eval_vextractop(vextractop_, vec_) : num_ *)
@@ -1049,7 +1050,7 @@ let eval_vextractop add at targs values_input =
   trap_as_unmatch at (fun () ->
       let op, vec = Extract.two at values_input in
       num_value add
-        (Eval_vec.eval_extractop (sl_to_vextractop op)
+        (Eval_vec.eval_vextractop (sl_to_vextractop op)
            (sl_to_vec vec)))
 
 (* dec $eval_vreplaceop(vreplaceop_, vec_, num_) : vec_ *)
@@ -1059,7 +1060,7 @@ let eval_vreplaceop add at targs values_input =
   trap_as_unmatch at (fun () ->
       let op, vec, num = Extract.three at values_input in
       vec_value add
-        (Eval_vec.eval_replaceop
+        (Eval_vec.eval_vreplaceop
            (sl_to_vreplaceop op)
            (sl_to_vec vec)
            (sl_to_num num)))
@@ -1193,14 +1194,16 @@ let eval_load_vec_lane add at targs values_input =
           match op.pack with
           | Pack.Pack8 ->
             V128.I8x16.replace_lane lane vec128
-              (WasmValue.I32Num.of_num 0
-                 (WasmValue.num_of_packed_bits Types.I32T Pack.Pack8 Pack.SX
-                    bytes))
+              (Convert.I8_.wrap_i32
+                 (WasmValue.I32Num.of_num 0
+                    (WasmValue.num_of_packed_bits Types.I32T Pack.Pack8 Pack.S
+                       bytes)))
           | Pack.Pack16 ->
             V128.I16x8.replace_lane lane vec128
-              (WasmValue.I32Num.of_num 0
-                 (WasmValue.num_of_packed_bits Types.I32T Pack.Pack16 Pack.SX
-                    bytes))
+              (Convert.I16_.wrap_i32
+                 (WasmValue.I32Num.of_num 0
+                    (WasmValue.num_of_packed_bits Types.I32T Pack.Pack16 Pack.S
+                       bytes)))
           | Pack.Pack32 ->
             V128.I32x4.replace_lane lane vec128
               (WasmValue.I32Num.of_num 0
@@ -1226,13 +1229,15 @@ let eval_store_vec_lane add at targs values_input =
         let num =
           match op.pack with
           | Pack.Pack8 ->
-            WasmValue.I32 (V128.I8x16.extract_lane_s lane vec128)
+            WasmValue.I32
+              (Convert.I32_.extend_i8_s (V128.I8x16.extract_lane lane vec128))
           | Pack.Pack16 ->
-            WasmValue.I32 (V128.I16x8.extract_lane_s lane vec128)
+            WasmValue.I32
+              (Convert.I32_.extend_i16_s (V128.I16x8.extract_lane lane vec128))
           | Pack.Pack32 ->
-            WasmValue.I32 (V128.I32x4.extract_lane_s lane vec128)
+            WasmValue.I32 (V128.I32x4.extract_lane lane vec128)
           | Pack.Pack64 ->
-            WasmValue.I64 (V128.I64x2.extract_lane_s lane vec128)
+            WasmValue.I64 (V128.I64x2.extract_lane lane vec128)
         in
         let bytes =
           match op.pack with

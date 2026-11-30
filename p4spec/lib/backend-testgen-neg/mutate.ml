@@ -594,9 +594,14 @@ let update_valuefield (name : string) (value_new : value)
   |> List.map (fun (atom, value) ->
          if atom_named name atom then (atom, value_new) else (atom, value))
 
-let table_valuefields (value : value) : valuefield list option =
+let table_components (value : value) : (mixop * value * value) option =
   match (value.note.typ, value.it) with
-  | VarT ({ it = "table"; _ }, _), StructV valuefields -> Some valuefields
+  | VarT ({ it = "table"; _ }, _), CaseV valuecase -> (
+      let mixop, values = Mixfix.split valuecase in
+      match values with
+      | [ ttype; tinit ] when mixop_head_named "Table" mixop ->
+          Some (mixop, ttype, tinit)
+      | _ -> None)
   | _ -> None
 
 let tabletype_components (value : value) :
@@ -694,8 +699,7 @@ let list_with_items (list_value : value) (values : value list) : value =
   ListV (Value_array.of_list values) |> wrap_value list_value.note.typ
 
 let table_reftype (table : value) : value option =
-  let* valuefields = table_valuefields table in
-  let* ttype = find_valuefield "TTYPE" valuefields in
+  let* _, ttype, _ = table_components table in
   let* _, _, _, reftype = tabletype_components ttype in
   Some reftype
 
@@ -707,63 +711,68 @@ let tabletype_with_reftype (ttype : value) (reftype_new : value) :
 
 let table_with_reftype (table : value) (reftype_new : value)
     (heaptype_new : value) : value option =
-  let* valuefields = table_valuefields table in
-  let* ttype = find_valuefield "TTYPE" valuefields in
-  let* tinit = find_valuefield "TINIT" valuefields in
+  let* mixop_table, ttype, tinit = table_components table in
   let* ttype_new = tabletype_with_reftype ttype reftype_new in
   let* tinit_new = tinit_with_ref_null tinit heaptype_new in
-  valuefields
-  |> update_valuefield "TTYPE" ttype_new
-  |> update_valuefield "TINIT" tinit_new
-  |> fun valuefields -> StructV valuefields |> wrap_value table.note.typ
-  |> Option.some
+  CaseV (Mixfix.fill mixop_table [ ttype_new; tinit_new ])
+  |> wrap_value table.note.typ |> Option.some
 
 let module_valuefields (value : value) : valuefield list option =
   match (value.note.typ, value.it) with
   | VarT ({ it = "module"; _ }, _), StructV valuefields -> Some valuefields
   | _ -> None
 
-let import_valuefields (value : value) : valuefield list option =
+let import_components (value : value) :
+    (mixop * value * value * value) option =
   match (value.note.typ, value.it) with
-  | VarT ({ it = "import"; _ }, _), StructV valuefields -> Some valuefields
+  | VarT ({ it = "import"; _ }, _), CaseV valuecase -> (
+      let mixop, values = Mixfix.split valuecase in
+      match values with
+      | [ module_name; item_name; externtype ]
+        when mixop_head_named "Import" mixop ->
+          Some (mixop, module_name, item_name, externtype)
+      | _ -> None)
   | _ -> None
 
-let elem_valuefields (value : value) : valuefield list option =
+let elem_components (value : value) : (mixop * value * value * value) option =
   match (value.note.typ, value.it) with
-  | VarT ({ it = "elem"; _ }, _), StructV valuefields -> Some valuefields
+  | VarT ({ it = "elem"; _ }, _), CaseV valuecase -> (
+      let mixop, values = Mixfix.split valuecase in
+      match values with
+      | [ reftype; einit; emode ] when mixop_head_named "Elem" mixop ->
+          Some (mixop, reftype, einit, emode)
+      | _ -> None)
   | _ -> None
 
-let importdesc_tabletype (idesc : value) : (mixop * value) option =
-  match idesc.it with
+let externtype_tabletype (externtype : value) : (mixop * value) option =
+  match externtype.it with
   | CaseV valuecase -> (
       let mixop, values = Mixfix.split valuecase in
       match values with
-      | [ ttype ] when mixop_head_named "TableImport" mixop ->
+      | [ ttype ] when mixop_head_named "ExtTableT" mixop ->
           Some (mixop, ttype)
       | _ -> None)
   | _ -> None
 
 let import_table_reftype (import : value) : value option =
-  let* valuefields = import_valuefields import in
-  let* idesc = find_valuefield "IDESC" valuefields in
-  let* _, ttype = importdesc_tabletype idesc in
+  let* _, _, _, externtype = import_components import in
+  let* _, ttype = externtype_tabletype externtype in
   let* _, _, _, reftype = tabletype_components ttype in
   Some reftype
 
 let import_with_table_reftype (import : value) (reftype_new : value) :
     value option =
-  let* valuefields = import_valuefields import in
-  let* idesc = find_valuefield "IDESC" valuefields in
-  let* mixop_importdesc, ttype = importdesc_tabletype idesc in
-  let* ttype_new = tabletype_with_reftype ttype reftype_new in
-  let idesc_new =
-    CaseV (Mixfix.fill mixop_importdesc [ ttype_new ])
-    |> wrap_value idesc.note.typ
+  let* mixop_import, module_name, item_name, externtype =
+    import_components import
   in
-  valuefields
-  |> update_valuefield "IDESC" idesc_new
-  |> fun valuefields -> StructV valuefields |> wrap_value import.note.typ
-  |> Option.some
+  let* mixop_externtype, ttype = externtype_tabletype externtype in
+  let* ttype_new = tabletype_with_reftype ttype reftype_new in
+  let externtype_new =
+    CaseV (Mixfix.fill mixop_externtype [ ttype_new ])
+    |> wrap_value externtype.note.typ
+  in
+  CaseV (Mixfix.fill mixop_import [ module_name; item_name; externtype_new ])
+  |> wrap_value import.note.typ |> Option.some
 
 let int_of_nat_value (value : value) : int option =
   match value.it with
@@ -772,18 +781,13 @@ let int_of_nat_value (value : value) : int option =
   | _ -> None
 
 let active_elem_index (elem : value) : int option =
-  let* valuefields = elem_valuefields elem in
-  let* emode = find_valuefield "EMODE" valuefields in
+  let* _, _, _, emode = elem_components elem in
   match emode.it with
   | CaseV valuecase -> (
       let mixop, values = Mixfix.split valuecase in
       match values with
-      | [ active ] when mixop_head_named "Active" mixop -> (
-          match active.it with
-          | StructV valuefields_active ->
-              let* index = find_valuefield "INDEX" valuefields_active in
-              int_of_nat_value index
-          | _ -> None)
+      | [ index; _ ] when mixop_head_named "Active" mixop ->
+          int_of_nat_value index
       | _ -> None)
   | _ -> None
 
@@ -795,15 +799,10 @@ let einit_with_ref_nulls (einit : value) (heaptype_new : value) : value option =
 
 let elem_with_reftype (elem : value) (reftype_new : value)
     (heaptype_new : value) : value option =
-  let* valuefields = elem_valuefields elem in
-  let* _ = find_valuefield "ETYPE" valuefields in
-  let* einit = find_valuefield "EINIT" valuefields in
+  let* mixop_elem, _, einit, emode = elem_components elem in
   let* einit_new = einit_with_ref_nulls einit heaptype_new in
-  valuefields
-  |> update_valuefield "ETYPE" reftype_new
-  |> update_valuefield "EINIT" einit_new
-  |> fun valuefields -> StructV valuefields |> wrap_value elem.note.typ
-  |> Option.some
+  CaseV (Mixfix.fill mixop_elem [ reftype_new; einit_new; emode ])
+  |> wrap_value elem.note.typ |> Option.some
 
 type table_index_origin = ImportedTable of int | DefinedTable of int
 
@@ -1090,6 +1089,7 @@ let field_of_component = function
    construction; a fragment holding any of them points outside itself *)
 let index_type_names =
   [
+    "idx";
     "typeidx";
     "funcidx";
     "globalidx";

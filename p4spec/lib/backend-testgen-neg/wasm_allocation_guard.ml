@@ -19,7 +19,9 @@ let exceeded value =
   | Ok entry -> (
       let module_ = entry.Harness.module_.it in
       let memory index (memory : Wasm_interpreter.Ast.memory) =
-        let (Types.MemoryT (_, limits)) = memory.it.mtype in
+        let (Wasm_interpreter.Ast.Memory (Types.MemoryT (_, limits))) =
+          memory.it
+        in
         if over max_memory_pages limits then
           Some
             (Format.asprintf "memory %d min %Lu pages exceeds %Ld" index
@@ -27,7 +29,9 @@ let exceeded value =
         else None
       in
       let table index (table : Wasm_interpreter.Ast.table) =
-        let (Types.TableT (_, limits, _)) = table.it.ttype in
+        let (Wasm_interpreter.Ast.Table (Types.TableT (_, limits, _), _)) =
+          table.it
+        in
         if over max_table_elems limits then
           Some
             (Format.asprintf "table %d min %Lu elements exceeds %Ld" index

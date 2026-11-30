@@ -21,7 +21,7 @@ let parse parser filename =
     num_parse_fail := !num_parse_fail + 1;
     Printexc.raise_with_backtrace e bt
 
-let pos_leq (left : Source.pos) (right : Source.pos) =
+let pos_leq (left : Source.loc) (right : Source.loc) =
   left.line < right.line || (left.line = right.line && left.column <= right.column)
 
 let region_contains (outer : Source.region) (inner : Source.region) =
@@ -76,12 +76,12 @@ let module_of_validation_command (cmd : Script.command) :
     Wasm_interpreter.Ast.module_ =
   match cmd.it with
   | Script.Module (_, def) ->
-    let m, _cs = Run.run_definition def in
+    let m, _cs = Script_harness.run_definition def in
     m
   | Script.Assertion ass -> (
       match ass.it with
       | Script.AssertInvalid (def, _) ->
-        let m, _cs = Run.run_definition def in
+        let m, _cs = Script_harness.run_definition def in
         m
       | _ -> failwith "Unsupported assertion type")
   | _ -> failwith "Unsupported command type"

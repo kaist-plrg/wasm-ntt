@@ -17,10 +17,10 @@ relation Tag_ok: context |- tag : context                   hint(input %0 %1)
 relation Tags_ok: context |- tag* : context                 hint(input %0 %1)
 relation Elem_ok: context |- elem : context                 hint(input %0 %1)
 relation Elems_ok: context |- elem* : context               hint(input %0 %1)
-relation Elemmode_ok: context reftype |- elemmode : OK   hint(input %0 %1 %2)
+relation Elemmode_ok: context reftype |- segmentmode : OK hint(input %0 %1 %2)
 relation Data_ok: context |- data : context                 hint(input %0 %1)
 relation Datas_ok: context |- data* : context               hint(input %0 %1)
-relation Datamode_ok: context |- datamode : OK           hint(input %0 %1)
+relation Datamode_ok: context |- segmentmode : OK        hint(input %0 %1)
 relation Start_ok: context |- start? : OK                   hint(input %0 %1)
 relation Exports_ok: context nameset |- export* : nameset   hint(input %0 %1 %2)
 relation Export_ok: context nameset |- export : nameset     hint(input %0 %1 %2)
@@ -45,29 +45,31 @@ rule Types_ok/nil:
 ;; Imports
 
 rule Import_ok/func:
-  C_0 |- { MODULENAME _, ITEMNAME _, IDESC (FuncImport x) } : C_1
+  C_0 |- Import _ _ (ExtFunct tu) : C_1
+  -- if x = $idx_of_typeuse(tu)
   -- if ft = $func_type(C_0, x)
   -- if C_1 = C_0[ .FUNCS = C_0.FUNCS ++ C_0.TYPES[x] ]
 
 rule Import_ok/global:
-  C_0 |- { MODULENAME _, ITEMNAME _, IDESC (GlobalImport gt) } : C_1
+  C_0 |- Import _ _ (ExtGlobalT gt) : C_1
   -- Globaltype_ok: C_0 |- gt : OK
   -- if C_1 = C_0[ .GLOBALS = C_0.GLOBALS ++ [gt] ]
 
 rule Import_ok/table:
-  C_0 |- { MODULENAME _, ITEMNAME _, IDESC (TableImport tt) } : C_1
+  C_0 |- Import _ _ (ExtTableT tt) : C_1
   -- Tabletype_ok: C_0 |- tt : OK
   -- if C_1 = C_0[ .TABLES = C_0.TABLES ++ [tt] ]
 
 rule Import_ok/mem:
-  C_0 |- { MODULENAME _, ITEMNAME _, IDESC (MemImport mt) } : C_1
+  C_0 |- Import _ _ (ExtMemoryT mt) : C_1
   -- Memtype_ok: C_0 |- mt : OK
   -- if C_1 = C_0[ .MEMS = C_0.MEMS ++ [mt] ]
 
 rule Import_ok/tag:
-  C_0 |- { MODULENAME _, ITEMNAME _, IDESC (TagImport x) } : C_1
-  -- Tagtype_ok: C_0 |- TagT (C_0.TYPES[x]) : OK
-  -- if C_1 = C_0[ .TAGS = C_0.TAGS ++ [TagT (C_0.TYPES[x])] ]
+  C_0 |- Import _ _ (ExtTagT (TagT tu)) : C_1
+  -- if x = $idx_of_typeuse(tu)
+  -- Tagtype_ok: C_0 |- TagT (Def C_0.TYPES[x]) : OK
+  -- if C_1 = C_0[ .TAGS = C_0.TAGS ++ [TagT (Def C_0.TYPES[x])] ]
 
 rule Imports_ok/cons:
   C_0 |- import_1 :: import* : C_2
@@ -82,17 +84,17 @@ relation Local_ok:
   hint(input %0 %1)
 
 rule Local_ok/set:
-  C |- { LTYPE t } : LocalT Set t
+  C |- Local t : LocalT Set t
   -- Valtype_ok: C |- t : OK
   -- if $defaultable(t) = true
 
 rule Local_ok/unset:
-  C |- { LTYPE t } : LocalT Unset t
+  C |- Local t : LocalT Unset t
   -- Valtype_ok: C |- t : OK
   -- if $defaultable(t) = false
 
 rule Funcbody_ok:
-  C_0 |- { FTYPE x, LOCALS local*, BODY instr* } : OK
+  C_0 |- Func x local* instr* : OK
   -- if FuncT t_1* t_2* = $func_type(C_0, x)
   -- (Local_ok: C_0 |- local : localtype)*
   -- if (localtype' = LocalT Set t_1)*
@@ -110,7 +112,7 @@ rule Funcs_ok/nil:
   C_0 |- eps : C_0
 
 rule Func_ok:
-  C_0 |- { FTYPE x, LOCALS local*, BODY instr* } : C_1
+  C_0 |- Func x local* instr* : C_1
   -- if ft = $func_type(C_0, x)
   -- if C_1 = C_0[ .FUNCS = C_0.FUNCS ++ [C_0.TYPES[x]] ]
 
@@ -147,7 +149,7 @@ rule Tables_ok/nil:
   C_0 |- eps : C_0
 
 rule Table_ok:
-  C_0 |- { TTYPE tt, TINIT const } : C_1
+  C_0 |- Table tt const : C_1
   -- if TableT at lim rt = tt
   -- Tabletype_ok: C_0 |- tt : OK
   -- Const_ok: C_0 (RefT rt) |- const : OK
@@ -162,7 +164,7 @@ rule Mems_ok/nil:
   C_0 |- eps : C_0
 
 rule Mem_ok:
-  C_0 |- { MTYPE mt } : C_1
+  C_0 |- Memory mt : C_1
   -- Memtype_ok: C_0 |- mt : OK
   -- if C_1 = C_0[ .MEMS = C_0.MEMS ++ [mt] ]
 
@@ -175,7 +177,7 @@ rule Globals_ok/nil:
   C_0 |- eps : C_0
 
 rule Global_ok:
-  C_0 |- { GTYPE gt, GINIT const } : C_1
+  C_0 |- Global gt const : C_1
   -- if GlobalT mut t = gt
   -- Globaltype_ok: C_0 |- gt : OK
   -- Const_ok: C_0 t |- const : OK
@@ -190,9 +192,10 @@ rule Tags_ok/nil:
   C_0 |- eps : C_0
 
 rule Tag_ok:
-  C_0 |- { TGTYPE x } : C_1
-  -- Tagtype_ok: C_0 |- TagT (C_0.TYPES[x]) : OK
-  -- if C_1 = C_0[ .TAGS = C_0.TAGS ++ [TagT (C_0.TYPES[x])] ]
+  C_0 |- Tag (TagT tu) : C_1
+  -- if x = $idx_of_typeuse(tu)
+  -- Tagtype_ok: C_0 |- TagT (Def C_0.TYPES[x]) : OK
+  -- if C_1 = C_0[ .TAGS = C_0.TAGS ++ [TagT (Def C_0.TYPES[x])] ]
 
 rule Elems_ok/cons:
   C_0 |- elem_1 :: elem* : C_2
@@ -206,7 +209,7 @@ rule Elemmode_ok/passive:
   C_0 rt |- Passive : OK
 
 rule Elemmode_ok/active:
-  C_0 rt |- Active { INDEX x, OFFSET const } : OK
+  C_0 rt |- Active x const : OK
   -- if TableT at lim rt' = C_0.TABLES[x]
   -- if $match_reftype(C_0.TYPES, rt, rt')
   -- Const_ok: C_0 (NumT $numtype_of_addrtype(at)) |- const : OK
@@ -215,10 +218,10 @@ rule Elemmode_ok/declarative:
   C_0 rt |- Declarative : OK
 
 rule Elem_ok:
-  C_0 |- { ETYPE rt, EINIT const*, EMODE elemmode } : C_1
+  C_0 |- Elem rt const* segmentmode : C_1
   -- Reftype_ok: C_0 |- rt : OK
   -- (Const_ok: C_0 (RefT rt) |- const : OK)*
-  -- Elemmode_ok: C_0 rt |- elemmode : OK
+  -- Elemmode_ok: C_0 rt |- segmentmode : OK
   -- if C_1 = C_0[ .ELEMS = C_0.ELEMS ++ [rt] ]
 
 rule Datas_ok/cons:
@@ -233,40 +236,40 @@ rule Datamode_ok/passive:
   C_0 |- Passive : OK
 
 rule Datamode_ok/active:
-  C_0 |- Active { INDEX x, OFFSET const } : OK
+  C_0 |- Active x const : OK
   -- if MemoryT at _ = C_0.MEMS[x]
   -- Const_ok: C_0 (NumT $numtype_of_addrtype(at)) |- const : OK
 
 rule Data_ok:
-  C_0 |- { DINIT _, DMODE datamode } : C_1
-  -- Datamode_ok: C_0 |- datamode : OK
+  C_0 |- Data _ segmentmode : C_1
+  -- Datamode_ok: C_0 |- segmentmode : OK
   -- if C_1 = C_0[ .DATAS = C_0.DATAS ++ [OK] ]
 
 rule Start_ok/some:
-  C_0 |- { SFUNC x } : OK
-  -- if FuncT eps eps = $functype_of_strtype($expanddt(C_0.FUNCS[x]))
+  C_0 |- Start x : OK
+  -- if FuncT eps eps = $functype_of_comptype($expanddt(C_0.FUNCS[x]))
 
 rule Start_ok/none:
   C_0 |- eps : OK
 
 rule Export_ok/func:
-  C_0 nameset |- { NAME name, EDESC (FuncExport x) } : $union_set<name>(nameset, `{ [name] `})
+  C_0 nameset |- Export name (FuncX x) : $union_set<name>(nameset, `{ [name] `})
   -- if $(x >= 0) /\ $(x < |C_0.FUNCS|)
   -- if ~$in_set<name>(name, nameset)
 rule Export_ok/global:
-  C_0 nameset |- { NAME name, EDESC (GlobalExport x) } : $union_set<name>(nameset, `{ [name] `})
+  C_0 nameset |- Export name (GlobalX x) : $union_set<name>(nameset, `{ [name] `})
   -- if $(x >= 0) /\ $(x < |C_0.GLOBALS|)
   -- if ~$in_set<name>(name, nameset)
 rule Export_ok/table:
-  C_0 nameset |- { NAME name, EDESC (TableExport x) } : $union_set<name>(nameset, `{ [name] `})
+  C_0 nameset |- Export name (TableX x) : $union_set<name>(nameset, `{ [name] `})
   -- if $(x >= 0) /\ $(x < |C_0.TABLES|)
   -- if ~$in_set<name>(name, nameset)
 rule Export_ok/mem:
-  C_0 nameset |- { NAME name, EDESC (MemExport x) } : $union_set<name>(nameset, `{ [name] `})
+  C_0 nameset |- Export name (MemoryX x) : $union_set<name>(nameset, `{ [name] `})
   -- if $(x >= 0) /\ $(x < |C_0.MEMS|)
   -- if ~$in_set<name>(name, nameset)
 rule Export_ok/tag:
-  C_0 nameset |- { NAME name, EDESC (TagExport x) } : $union_set<name>(nameset, `{ [name] `})
+  C_0 nameset |- Export name (TagX x) : $union_set<name>(nameset, `{ [name] `})
   -- if $(x >= 0) /\ $(x < |C_0.TAGS|)
   -- if ~$in_set<name>(name, nameset)
 

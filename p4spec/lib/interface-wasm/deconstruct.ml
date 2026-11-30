@@ -3,6 +3,7 @@ module Ast = Wasm_interpreter.Ast
 module Types = Wasm_interpreter.Types
 module Wasm_Value = Wasm_interpreter.Value
 module Pack = Wasm_interpreter.Pack
+module I8 = Wasm_interpreter.I8
 module I32 = Wasm_interpreter.I32
 module I64 = Wasm_interpreter.I64
 module F32 = Wasm_interpreter.F32
@@ -39,7 +40,7 @@ let is_heap_type_tag (tag: string) : bool =
   | "ExnHT" | "NoExnHT" | "ExternHT" | "NoExternHT" | "BotHT" -> true
   | _ -> false
 
-let heap_type_of_tag (tag: string) : Types.heap_type =
+let heap_type_of_tag (tag: string) : Types.heaptype =
   match tag with
   | "AnyHT" -> AnyHT
   | "NoneHT" -> NoneHT
@@ -136,21 +137,21 @@ let rec sl_to_final (value: Value.t) : Types.final =
   | Some ([[{ it = Keyword "Final"; _ }]], []) -> Final
   | _ -> failwith "Expected final"
 
-and sl_to_typeuse (value: Value.t) : Types.var =
+and sl_to_typeuse (value: Value.t) : Types.typeuse =
   match sl_case value with
-  | Some (([{ it = Keyword "StatX"; _ }] :: _), [ i32 ]) -> StatX (sl_to_nat32 i32)
-  | Some (([{ it = Keyword "RecX"; _ }] :: _), [ i32 ]) -> RecX (sl_to_nat32 i32)
-  | _ -> failwith "Expected var"
+  | Some (([{ it = Keyword "Idx"; _ }] :: _), [ i32 ]) -> Idx (sl_to_nat32 i32)
+  | Some (([{ it = Keyword "Rec"; _ }] :: _), [ i32 ]) -> Rec (sl_to_nat32 i32)
+  | Some (([{ it = Keyword "Def"; _ }] :: _), [ dt ]) -> Def (sl_to_def_type dt)
+  | _ -> failwith "Expected typeuse"
 
-and sl_to_def_type (value: Value.t) : Types.def_type =
+and sl_to_def_type (value: Value.t) : Types.deftype =
   match sl_case value with
   | Some (([{ it = Keyword "DefT"; _ }] :: _), [rt; i32]) -> DefT (sl_to_rec_type rt, sl_to_nat32 i32)
   | _ -> failwith "Expected final"
 
-and sl_to_heap_type (value: Value.t) : Types.heap_type =
+and sl_to_heap_type (value: Value.t) : Types.heaptype =
   match sl_case value with
-  | Some (([{ it = Keyword "VarHT"; _ }] :: _), [value]) -> VarHT (sl_to_typeuse value)
-  | Some (([{ it = Keyword "DefHT"; _ }] :: _), [value]) -> DefHT (sl_to_def_type value)
+  | Some (([{ it = Keyword "UseHT"; _ }] :: _), [value]) -> UseHT (sl_to_typeuse value)
   | Some ([[{ it = Keyword tag; _ }]], []) when is_heap_type_tag tag -> heap_type_of_tag tag
   | _ -> failwith "Expected heaptype"
 
@@ -160,7 +161,7 @@ and sl_to_mut (value: Value.t) : Types.mut =
   | Some ([[{ it = Keyword "Var"; _ }]], []) -> Var
   | _ -> failwith "Excpected mut"
 
-and sl_to_num_type (value: Value.t) : Types.num_type =
+and sl_to_num_type (value: Value.t) : Types.numtype =
   match sl_case value with
   | Some ([[{ it = Keyword "I32T"; _ }]], []) -> I32T
   | Some ([[{ it = Keyword "I64T"; _ }]], []) -> I64T
@@ -174,72 +175,63 @@ and sl_to_null (value: Value.t) : Types.null =
   | Some ([[{ it = Keyword "NoNull"; _ }]], []) -> NoNull
   | _ -> failwith "Excpected null"
 
-and sl_to_ref_type (value: Value.t) : Types.ref_type =
+and sl_to_ref_type (value: Value.t) : Types.reftype =
   match sl_case value with
   | Some ([[]; []; []], [null; ht]) -> (sl_to_null null, sl_to_heap_type ht)
   | _ -> failwith "Excpected reftype"
 
-and sl_to_vec_type (value: Value.t) : Types.vec_type =
+and sl_to_vec_type (value: Value.t) : Types.vectype =
   match sl_case value with
   | Some ([[{ it = Keyword "V128T"; _ }]], []) -> V128T
   | _ -> failwith "Excpected vectype"
 
-and sl_to_val_type (value: Value.t) : Types.val_type =
+and sl_to_val_type (value: Value.t) : Types.valtype =
   match sl_case value with
   | Some (([{ it = Keyword "NumT"; _ }] :: _), [nt]) -> NumT (sl_to_num_type nt)
   | Some (([{ it = Keyword "RefT"; _ }] :: _), [rt]) -> RefT (sl_to_ref_type rt)
   | Some (([{ it = Keyword "VecT"; _ }] :: _), [vt]) -> VecT (sl_to_vec_type vt)
   | _ -> failwith "Excpected valtype"
 
-and sl_to_pack_type (value: Value.t) : Pack.pack_size =
+and sl_to_pack_type (value: Value.t) : Types.packtype =
   match sl_case value with
-  | Some ([[{ it = Keyword "I8"; _ }]], []) -> Pack8
-  | Some ([[{ it = Keyword "I16"; _ }]], []) -> Pack16
-  | Some ([[{ it = Keyword "I32"; _ }]], []) -> Pack32
-  | Some ([[{ it = Keyword "I64"; _ }]], []) -> Pack64
+  | Some ([[{ it = Keyword "I8T"; _ }]], []) -> I8T
+  | Some ([[{ it = Keyword "I16T"; _ }]], []) -> I16T
   | _ -> failwith "Excpected packtype"
 
-and sl_to_storage_type (value: Value.t) : Types.storage_type =
+and sl_to_pack_size (value: Value.t) : Pack.packsize =
+  match sl_case value with
+  | Some ([[{ it = Keyword "Pack8"; _ }]], []) -> Pack8
+  | Some ([[{ it = Keyword "Pack16"; _ }]], []) -> Pack16
+  | Some ([[{ it = Keyword "Pack32"; _ }]], []) -> Pack32
+  | Some ([[{ it = Keyword "Pack64"; _ }]], []) -> Pack64
+  | _ -> failwith "Excpected packsize"
+
+and sl_to_storage_type (value: Value.t) : Types.storagetype =
   match sl_case value with
   | Some (([{ it = Keyword "ValStorageT"; _ }] :: _), [vt]) -> ValStorageT (sl_to_val_type vt)
   | Some (([{ it = Keyword "PackStorageT"; _ }] :: _), [pt]) -> PackStorageT (sl_to_pack_type pt)
   | _ -> failwith "Excpected storagetype"
 
-and sl_to_field_type (value: Value.t) : Types.field_type =
+and sl_to_field_type (value: Value.t) : Types.fieldtype =
   match sl_case value with
   | Some (([{ it = Keyword "FieldT"; _ }] :: _), [mut; st]) -> FieldT (sl_to_mut mut, sl_to_storage_type st)
   | _ -> failwith "Excpected fieldtype"
 
-and sl_to_struct_type (value: Value.t) : Types.struct_type =
+and sl_to_result_type (value: Value.t) : Types.resulttype = sl_to_list sl_to_val_type value
+
+and sl_to_comp_type (value: Value.t) : Types.comptype =
   match sl_case value with
   | Some (([{ it = Keyword "StructT"; _ }] :: _), [ftl]) -> StructT (sl_to_list sl_to_field_type ftl)
-  | _ -> failwith "Excpected structtype"
-
-and sl_to_array_type (value: Value.t) : Types.array_type =
-  match sl_case value with
   | Some (([{ it = Keyword "ArrayT"; _ }] :: _), [ft]) -> ArrayT (sl_to_field_type ft)
-  | _ -> failwith "Excpected arraytype"
-
-and sl_to_result_type (value: Value.t) : Types.result_type = sl_to_list sl_to_val_type value
-
-and sl_to_func_type (value: Value.t) : Types.func_type =
-  match sl_case value with
   | Some (([{ it = Keyword "FuncT"; _ }] :: _), [rt1; rt2]) -> FuncT (sl_to_result_type rt1, sl_to_result_type rt2)
-  | _ -> failwith "Excpected functype"
+  | _ -> failwith "Excpected comptype"
 
-and sl_to_str_type (value: Value.t) : Types.str_type =
+and sl_to_sub_type (value: Value.t) : Types.subtype =
   match sl_case value with
-  | Some (([{ it = Keyword "DefStructT"; _ }] :: _), [st]) -> DefStructT (sl_to_struct_type st)
-  | Some (([{ it = Keyword "DefArrayT"; _ }] :: _), [arrt]) -> DefArrayT (sl_to_array_type arrt)
-  | Some (([{ it = Keyword "DefFuncT"; _ }] :: _), [ft]) -> DefFuncT (sl_to_func_type ft)
-  | _ -> failwith "Excpected strtype"
-
-and sl_to_sub_type (value: Value.t) : Types.sub_type =
-  match sl_case value with
-  | Some (([{ it = Keyword "SubT"; _ }] :: _), [fin; htl; st]) -> SubT (sl_to_final fin, sl_to_list sl_to_heap_type htl, sl_to_str_type st)
+  | Some (([{ it = Keyword "SubT"; _ }] :: _), [fin; tul; ct]) -> SubT (sl_to_final fin, sl_to_list sl_to_typeuse tul, sl_to_comp_type ct)
   | _ -> failwith "Excpected subtype"
 
-and sl_to_rec_type (value: Value.t) : Types.rec_type =
+and sl_to_rec_type (value: Value.t) : Types.rectype =
   match sl_case value with
   | Some (([{ it = Keyword "RecT"; _ }] :: _), [stl]) -> RecT (sl_to_list sl_to_sub_type stl)
   | _ -> failwith "Expected rectype"
@@ -251,27 +243,38 @@ and sl_to_void (value: Value.t) : unit =
   | Some ([[{ it = Keyword "VOID"; _ }]], []) -> ()
   | _ -> failwith "Expected void"
 
-and sl_to_select_type_opt (value: Value.t) : Types.val_type list option = sl_to_opt (sl_to_list sl_to_val_type) value
+and sl_to_select_type_opt (value: Value.t) : Types.valtype list option = sl_to_opt (sl_to_list sl_to_val_type) value
 
-and sl_to_extension (value: Value.t) : Pack.extension =
+and sl_to_sx (value: Value.t) : Pack.sx =
   match sl_case value with
-  | Some ([[{ it = Keyword "SX"; _ }]], []) -> SX
-  | Some ([[{ it = Keyword "ZX"; _ }]], []) -> ZX
-  | _ -> failwith "Expected extension"
+  | Some ([[{ it = Keyword "S"; _ }]], []) -> S
+  | Some ([[{ it = Keyword "U"; _ }]], []) -> U
+  | _ -> failwith "Expected sx"
 
-and sl_to_pack_shape (value: Value.t) : Pack.pack_shape =
+and sl_to_half (value: Value.t) : Ast.V128Op.half =
+  match sl_case value with
+  | Some ([[{ it = Keyword "Low"; _ }]], []) -> Low
+  | Some ([[{ it = Keyword "High"; _ }]], []) -> High
+  | _ -> failwith "Expected half"
+
+and sl_to_laneidx (value: Value.t) : Ast.laneidx =
+  let z = sl_to_z_nat value in
+  if Z.lt z Z.zero || Z.geq z (Z.of_int 256) then failwith "Expected laneidx"
+  else I8.of_int_u (Z.to_int z)
+
+and sl_to_pack_shape (value: Value.t) : Pack.packshape =
   match sl_case value with
   | Some ([[{ it = Keyword "Pack8x8"; _ }]], []) -> Pack.Pack8x8
   | Some ([[{ it = Keyword "Pack16x4"; _ }]], []) -> Pack.Pack16x4
   | Some ([[{ it = Keyword "Pack32x2"; _ }]], []) -> Pack.Pack32x2
   | _ -> failwith "Expected packshape"
 
-and sl_to_vec_extension (value: Value.t) : Pack.vec_extension =
+and sl_to_vext (value: Value.t) : Pack.vext =
   match sl_case value with
-  | Some (([{ it = Keyword "ExtLane"; _ }] :: _), [shape; ext]) -> Pack.ExtLane (sl_to_pack_shape shape, sl_to_extension ext)
+  | Some (([{ it = Keyword "ExtLane"; _ }] :: _), [shape; sx]) -> Pack.ExtLane (sl_to_pack_shape shape, sl_to_sx sx)
   | Some ([[{ it = Keyword "ExtSplat"; _ }]], []) -> Pack.ExtSplat
   | Some ([[{ it = Keyword "ExtZero"; _ }]], []) -> Pack.ExtZero
-  | _ -> failwith "Expected vextension"
+  | _ -> failwith "Expected vext"
 
 and sl_to_initop (value: Value.t) : Ast.initop =
   match sl_case value with
@@ -285,7 +288,7 @@ and sl_to_externop (value: Value.t) : Ast.externop =
   | Some ([[{ it = Keyword "Externalize"; _ }]], []) -> Externalize
   | _ -> failwith "Expected externop"
 
-and sl_to_block_type (value: Value.t) : Ast.block_type =
+and sl_to_block_type (value: Value.t) : Ast.blocktype =
   match sl_case value with
   | Some (([{ it = Keyword "VarBlockType"; _ }] :: _), [idx]) -> VarBlockType (sl_to_idx idx)
   | Some (([{ it = Keyword "ValBlockType"; _ }] :: _), [vt_opt]) -> ValBlockType (sl_to_opt sl_to_val_type vt_opt)
@@ -301,20 +304,20 @@ and sl_to_catch' (value: Value.t) : Ast.catch' =
 
 and sl_to_catch (value: Value.t) : Ast.catch = sl_to_phrase sl_to_catch' value
 
-and sl_to_pack_type_extension (value: Value.t) : Pack.pack_size * Pack.extension =
-  let pt, ext = Unwrap.unwrap_tuple_v_two value in
-  (sl_to_pack_type pt, sl_to_extension ext)
+and sl_to_pack_size_sx (value: Value.t) : Pack.packsize * Pack.sx =
+  let sz, sx = Unwrap.unwrap_tuple_v_two value in
+  (sl_to_pack_size sz, sl_to_sx sx)
 
-and sl_to_pack_type_vec_extension (value: Value.t) : Pack.pack_size * Pack.vec_extension =
-  let pt, ext = Unwrap.unwrap_tuple_v_two value in
-  (sl_to_pack_type pt, sl_to_vec_extension ext)
+and sl_to_pack_size_vext (value: Value.t) : Pack.packsize * Pack.vext =
+  let sz, vext = Unwrap.unwrap_tuple_v_two value in
+  (sl_to_pack_size sz, sl_to_vext vext)
 
 and sl_to_loadop (value: Value.t) : Ast.loadop =
   match value.it with
   | StructV valuefields ->
     let _atoms, values = List.split valuefields in
     (match values with
-    | [ty; align; offset; pack] -> { ty = sl_to_num_type ty; align = sl_to_u32_int align; offset = sl_to_u64 offset; pack = sl_to_opt sl_to_pack_type_extension pack }
+    | [ty; align; offset; pack] -> { ty = sl_to_num_type ty; align = sl_to_u32_int align; offset = sl_to_u64 offset; pack = sl_to_opt sl_to_pack_size_sx pack }
     | _ -> failwith "Expected loadop_ with 4 fields")
   | _ -> failwith "Expected loadop_"
 
@@ -323,20 +326,20 @@ and sl_to_storeop (value: Value.t) : Ast.storeop =
   | StructV valuefields ->
     let _atoms, values = List.split valuefields in
     (match values with
-    | [ty; align; offset; pack] -> { ty = sl_to_num_type ty; align = sl_to_u32_int align; offset = sl_to_u64 offset; pack = sl_to_opt sl_to_pack_type pack }
+    | [ty; align; offset; pack] -> { ty = sl_to_num_type ty; align = sl_to_u32_int align; offset = sl_to_u64 offset; pack = sl_to_opt sl_to_pack_size pack }
     | _ -> failwith "Expected storeop_ with 4 fields")
   | _ -> failwith "Expected storeop_"
 
-and sl_to_vec_loadop (value: Value.t) : Ast.vec_loadop =
+and sl_to_vec_loadop (value: Value.t) : Ast.vloadop =
   match value.it with
   | StructV valuefields ->
     let _atoms, values = List.split valuefields in
     (match values with
-    | [ty; align; offset; pack] -> { ty = sl_to_vec_type ty; align = sl_to_u32_int align; offset = sl_to_u64 offset; pack = sl_to_opt sl_to_pack_type_vec_extension pack }
+    | [ty; align; offset; pack] -> { ty = sl_to_vec_type ty; align = sl_to_u32_int align; offset = sl_to_u64 offset; pack = sl_to_opt sl_to_pack_size_vext pack }
     | _ -> failwith "Expected vloadop_ with 4 fields")
   | _ -> failwith "Expected vloadop_"
 
-and sl_to_vec_storeop (value: Value.t) : Ast.vec_storeop =
+and sl_to_vec_storeop (value: Value.t) : Ast.vstoreop =
   match value.it with
   | StructV valuefields ->
     let _atoms, values = List.split valuefields in
@@ -345,12 +348,12 @@ and sl_to_vec_storeop (value: Value.t) : Ast.vec_storeop =
     | _ -> failwith "Expected vstoreop_ with 4 fields")
   | _ -> failwith "Expected vstoreop_"
 
-and sl_to_vec_laneop (value: Value.t) : Ast.vec_laneop =
+and sl_to_vec_laneop (value: Value.t) : Ast.vlaneop =
   match value.it with
   | StructV valuefields ->
     let _atoms, values = List.split valuefields in
     (match values with
-    | [ty; align; offset; pack] -> { ty = sl_to_vec_type ty; align = sl_to_u32_int align; offset = sl_to_u64 offset; pack = sl_to_pack_type pack }
+    | [ty; align; offset; pack] -> { ty = sl_to_vec_type ty; align = sl_to_u32_int align; offset = sl_to_u64 offset; pack = sl_to_pack_size pack }
     | _ -> failwith "Expected vlaneop_ with 4 fields")
   | _ -> failwith "Expected vlaneop_"
 
@@ -368,7 +371,7 @@ and sl_to_int_unop (value: Value.t) : Ast.IntOp.unop =
   | Some ([[{ it = Keyword "Clz"; _ }]], []) -> Clz
   | Some ([[{ it = Keyword "Ctz"; _ }]], []) -> Ctz
   | Some ([[{ it = Keyword "Popcnt"; _ }]], []) -> Popcnt
-  | Some (([{ it = Keyword "ExtendS"; _ }] :: _), [pt]) -> ExtendS (sl_to_pack_type pt)
+  | Some (([{ it = Keyword "ExtendS"; _ }] :: _), [sz]) -> ExtendS (sl_to_pack_size sz)
   | _ -> failwith "Expected iunop"
 
 and sl_to_float_unop (value: Value.t) : Ast.FloatOp.unop =
@@ -389,16 +392,13 @@ and sl_to_int_binop (value: Value.t) : Ast.IntOp.binop =
   | Some ([[{ it = Keyword "IAdd"; _ }]], []) -> Add
   | Some ([[{ it = Keyword "ISub"; _ }]], []) -> Sub
   | Some ([[{ it = Keyword "IMul"; _ }]], []) -> Mul
-  | Some ([[{ it = Keyword "IDivS"; _ }]], []) -> DivS
-  | Some ([[{ it = Keyword "IDivU"; _ }]], []) -> DivU
-  | Some ([[{ it = Keyword "IRemS"; _ }]], []) -> RemS
-  | Some ([[{ it = Keyword "IRemU"; _ }]], []) -> RemU
+  | Some (([{ it = Keyword "IDiv"; _ }] :: _), [sx]) -> Div (sl_to_sx sx)
+  | Some (([{ it = Keyword "IRem"; _ }] :: _), [sx]) -> Rem (sl_to_sx sx)
   | Some ([[{ it = Keyword "IAnd"; _ }]], []) -> And
   | Some ([[{ it = Keyword "IOr"; _ }]], []) -> Or
   | Some ([[{ it = Keyword "IXor"; _ }]], []) -> Xor
   | Some ([[{ it = Keyword "IShl"; _ }]], []) -> Shl
-  | Some ([[{ it = Keyword "IShrS"; _ }]], []) -> ShrS
-  | Some ([[{ it = Keyword "IShrU"; _ }]], []) -> ShrU
+  | Some (([{ it = Keyword "IShr"; _ }] :: _), [sx]) -> Shr (sl_to_sx sx)
   | Some ([[{ it = Keyword "IRotl"; _ }]], []) -> Rotl
   | Some ([[{ it = Keyword "IRotr"; _ }]], []) -> Rotr
   | _ -> failwith "Expected ibinop"
@@ -431,14 +431,10 @@ and sl_to_int_relop (value: Value.t) : Ast.IntOp.relop =
   match sl_case value with
   | Some ([[{ it = Keyword "Eq"; _ }]], []) -> Eq
   | Some ([[{ it = Keyword "Ne"; _ }]], []) -> Ne
-  | Some ([[{ it = Keyword "LtS"; _ }]], []) -> LtS
-  | Some ([[{ it = Keyword "LtU"; _ }]], []) -> LtU
-  | Some ([[{ it = Keyword "GtS"; _ }]], []) -> GtS
-  | Some ([[{ it = Keyword "GtU"; _ }]], []) -> GtU
-  | Some ([[{ it = Keyword "LeS"; _ }]], []) -> LeS
-  | Some ([[{ it = Keyword "LeU"; _ }]], []) -> LeU
-  | Some ([[{ it = Keyword "GeS"; _ }]], []) -> GeS
-  | Some ([[{ it = Keyword "GeU"; _ }]], []) -> GeU
+  | Some (([{ it = Keyword "Lt"; _ }] :: _), [sx]) -> Lt (sl_to_sx sx)
+  | Some (([{ it = Keyword "Gt"; _ }] :: _), [sx]) -> Gt (sl_to_sx sx)
+  | Some (([{ it = Keyword "Le"; _ }] :: _), [sx]) -> Le (sl_to_sx sx)
+  | Some (([{ it = Keyword "Ge"; _ }] :: _), [sx]) -> Ge (sl_to_sx sx)
   | _ -> failwith "Expected irelop"
 
 and sl_to_float_relop (value: Value.t) : Ast.FloatOp.relop =
@@ -455,26 +451,19 @@ and sl_to_relop (value: Value.t) : Ast.relop = sl_to_op sl_to_int_relop sl_to_fl
 
 and sl_to_int_cvtop (value: Value.t) : Ast.IntOp.cvtop =
   match sl_case value with
-  | Some ([[{ it = Keyword "ExtendSI32"; _ }]], []) -> ExtendSI32
-  | Some ([[{ it = Keyword "ExtendUI32"; _ }]], []) -> ExtendUI32
+  | Some (([{ it = Keyword "ExtendI32"; _ }] :: _), [sx]) -> ExtendI32 (sl_to_sx sx)
   | Some ([[{ it = Keyword "WrapI64"; _ }]], []) -> WrapI64
-  | Some ([[{ it = Keyword "TruncSF32"; _ }]], []) -> TruncSF32
-  | Some ([[{ it = Keyword "TruncUF32"; _ }]], []) -> TruncUF32
-  | Some ([[{ it = Keyword "TruncSF64"; _ }]], []) -> TruncSF64
-  | Some ([[{ it = Keyword "TruncUF64"; _ }]], []) -> TruncUF64
-  | Some ([[{ it = Keyword "TruncSatSF32"; _ }]], []) -> TruncSatSF32
-  | Some ([[{ it = Keyword "TruncSatUF32"; _ }]], []) -> TruncSatUF32
-  | Some ([[{ it = Keyword "TruncSatSF64"; _ }]], []) -> TruncSatSF64
-  | Some ([[{ it = Keyword "TruncSatUF64"; _ }]], []) -> TruncSatUF64
+  | Some (([{ it = Keyword "TruncF32"; _ }] :: _), [sx]) -> TruncF32 (sl_to_sx sx)
+  | Some (([{ it = Keyword "TruncF64"; _ }] :: _), [sx]) -> TruncF64 (sl_to_sx sx)
+  | Some (([{ it = Keyword "TruncSatF32"; _ }] :: _), [sx]) -> TruncSatF32 (sl_to_sx sx)
+  | Some (([{ it = Keyword "TruncSatF64"; _ }] :: _), [sx]) -> TruncSatF64 (sl_to_sx sx)
   | Some ([[{ it = Keyword "ReinterpretFloat"; _ }]], []) -> ReinterpretFloat
   | _ -> failwith "Expected icvtop"
 
 and sl_to_float_cvtop (value: Value.t) : Ast.FloatOp.cvtop =
   match sl_case value with
-  | Some ([[{ it = Keyword "ConvertSI32"; _ }]], []) -> ConvertSI32
-  | Some ([[{ it = Keyword "ConvertUI32"; _ }]], []) -> ConvertUI32
-  | Some ([[{ it = Keyword "ConvertSI64"; _ }]], []) -> ConvertSI64
-  | Some ([[{ it = Keyword "ConvertUI64"; _ }]], []) -> ConvertUI64
+  | Some (([{ it = Keyword "ConvertI32"; _ }] :: _), [sx]) -> ConvertI32 (sl_to_sx sx)
+  | Some (([{ it = Keyword "ConvertI64"; _ }] :: _), [sx]) -> ConvertI64 (sl_to_sx sx)
   | Some ([[{ it = Keyword "PromoteF32"; _ }]], []) -> PromoteF32
   | Some ([[{ it = Keyword "DemoteF64"; _ }]], []) -> DemoteF64
   | Some ([[{ it = Keyword "ReinterpretInt"; _ }]], []) -> ReinterpretInt
@@ -501,20 +490,16 @@ and sl_to_int_vtestop (value: Value.t) : Ast.V128Op.itestop =
   | Some ([[{ it = Keyword "AllTrue"; _ }]], []) -> AllTrue
   | _ -> failwith "Expected vitestop"
 
-and sl_to_vtestop (value: Value.t) : Ast.vec_testop = sl_to_vop sl_to_int_vtestop (fun _ -> failwith "Expected integer vtestop lane") value
+and sl_to_vtestop (value: Value.t) : Ast.vtestop = sl_to_vop sl_to_int_vtestop (fun _ -> failwith "Expected integer vtestop lane") value
 
 and sl_to_int_vrelop (value: Value.t) : Ast.V128Op.irelop =
   match sl_case value with
   | Some ([[{ it = Keyword "Eq"; _ }]], []) -> Eq
   | Some ([[{ it = Keyword "Ne"; _ }]], []) -> Ne
-  | Some ([[{ it = Keyword "LtS"; _ }]], []) -> LtS
-  | Some ([[{ it = Keyword "LtU"; _ }]], []) -> LtU
-  | Some ([[{ it = Keyword "LeS"; _ }]], []) -> LeS
-  | Some ([[{ it = Keyword "LeU"; _ }]], []) -> LeU
-  | Some ([[{ it = Keyword "GtS"; _ }]], []) -> GtS
-  | Some ([[{ it = Keyword "GtU"; _ }]], []) -> GtU
-  | Some ([[{ it = Keyword "GeS"; _ }]], []) -> GeS
-  | Some ([[{ it = Keyword "GeU"; _ }]], []) -> GeU
+  | Some (([{ it = Keyword "Lt"; _ }] :: _), [sx]) -> Lt (sl_to_sx sx)
+  | Some (([{ it = Keyword "Le"; _ }] :: _), [sx]) -> Le (sl_to_sx sx)
+  | Some (([{ it = Keyword "Gt"; _ }] :: _), [sx]) -> Gt (sl_to_sx sx)
+  | Some (([{ it = Keyword "Ge"; _ }] :: _), [sx]) -> Ge (sl_to_sx sx)
   | _ -> failwith "Expected virelop"
 
 and sl_to_float_vrelop (value: Value.t) : Ast.V128Op.frelop =
@@ -527,7 +512,7 @@ and sl_to_float_vrelop (value: Value.t) : Ast.V128Op.frelop =
   | Some ([[{ it = Keyword "Ge"; _ }]], []) -> Ge
   | _ -> failwith "Expected vfrelop"
 
-and sl_to_vrelop (value: Value.t) : Ast.vec_relop = sl_to_vop sl_to_int_vrelop sl_to_float_vrelop value
+and sl_to_vrelop (value: Value.t) : Ast.vrelop = sl_to_vop sl_to_int_vrelop sl_to_float_vrelop value
 
 and sl_to_int_vunop (value: Value.t) : Ast.V128Op.iunop =
   match sl_case value with
@@ -547,32 +532,24 @@ and sl_to_float_vunop (value: Value.t) : Ast.V128Op.funop =
   | Some ([[{ it = Keyword "Nearest"; _ }]], []) -> Nearest
   | _ -> failwith "Expected vfunop"
 
-and sl_to_vunop (value: Value.t) : Ast.vec_unop = sl_to_vop sl_to_int_vunop sl_to_float_vunop value
+and sl_to_vunop (value: Value.t) : Ast.vunop = sl_to_vop sl_to_int_vunop sl_to_float_vunop value
 
 and sl_to_int_vbinop (value: Value.t) : Ast.V128Op.ibinop =
   match sl_case value with
   | Some ([[{ it = Keyword "Add"; _ }]], []) -> Add
   | Some ([[{ it = Keyword "Sub"; _ }]], []) -> Sub
   | Some ([[{ it = Keyword "Mul"; _ }]], []) -> Mul
-  | Some ([[{ it = Keyword "MinS"; _ }]], []) -> MinS
-  | Some ([[{ it = Keyword "MinU"; _ }]], []) -> MinU
-  | Some ([[{ it = Keyword "MaxS"; _ }]], []) -> MaxS
-  | Some ([[{ it = Keyword "MaxU"; _ }]], []) -> MaxU
+  | Some (([{ it = Keyword "Min"; _ }] :: _), [sx]) -> Min (sl_to_sx sx)
+  | Some (([{ it = Keyword "Max"; _ }] :: _), [sx]) -> Max (sl_to_sx sx)
   | Some ([[{ it = Keyword "AvgrU"; _ }]], []) -> AvgrU
-  | Some ([[{ it = Keyword "AddSatS"; _ }]], []) -> AddSatS
-  | Some ([[{ it = Keyword "AddSatU"; _ }]], []) -> AddSatU
-  | Some ([[{ it = Keyword "SubSatS"; _ }]], []) -> SubSatS
-  | Some ([[{ it = Keyword "SubSatU"; _ }]], []) -> SubSatU
+  | Some (([{ it = Keyword "AddSat"; _ }] :: _), [sx]) -> AddSat (sl_to_sx sx)
+  | Some (([{ it = Keyword "SubSat"; _ }] :: _), [sx]) -> SubSat (sl_to_sx sx)
   | Some ([[{ it = Keyword "DotS"; _ }]], []) -> DotS
   | Some ([[{ it = Keyword "Q15MulRSatS"; _ }]], []) -> Q15MulRSatS
-  | Some ([[{ it = Keyword "ExtMulLowS"; _ }]], []) -> ExtMulLowS
-  | Some ([[{ it = Keyword "ExtMulHighS"; _ }]], []) -> ExtMulHighS
-  | Some ([[{ it = Keyword "ExtMulLowU"; _ }]], []) -> ExtMulLowU
-  | Some ([[{ it = Keyword "ExtMulHighU"; _ }]], []) -> ExtMulHighU
+  | Some (([{ it = Keyword "ExtMul"; _ }] :: _), [half; sx]) -> ExtMul (sl_to_half half, sl_to_sx sx)
   | Some ([[{ it = Keyword "Swizzle"; _ }]], []) -> Swizzle
-  | Some (([{ it = Keyword "Shuffle"; _ }] :: _), [l]) -> Shuffle (sl_to_list sl_to_int l)
-  | Some ([[{ it = Keyword "NarrowS"; _ }]], []) -> NarrowS
-  | Some ([[{ it = Keyword "NarrowU"; _ }]], []) -> NarrowU
+  | Some (([{ it = Keyword "Shuffle"; _ }] :: _), [l]) -> Shuffle (sl_to_list sl_to_laneidx l)
+  | Some (([{ it = Keyword "Narrow"; _ }] :: _), [sx]) -> Narrow (sl_to_sx sx)
   | Some ([[{ it = Keyword "RelaxedSwizzle"; _ }]], []) -> RelaxedSwizzle
   | Some ([[{ it = Keyword "RelaxedQ15MulRS"; _ }]], []) -> RelaxedQ15MulRS
   | Some ([[{ it = Keyword "RelaxedDot"; _ }]], []) -> RelaxedDot
@@ -592,12 +569,12 @@ and sl_to_float_vbinop (value: Value.t) : Ast.V128Op.fbinop =
   | Some ([[{ it = Keyword "RelaxedMax"; _ }]], []) -> RelaxedMax
   | _ -> failwith "Expected vfbinop"
 
-and sl_to_vbinop (value: Value.t) : Ast.vec_binop = sl_to_vop sl_to_int_vbinop sl_to_float_vbinop value
+and sl_to_vbinop (value: Value.t) : Ast.vbinop = sl_to_vop sl_to_int_vbinop sl_to_float_vbinop value
 
 and sl_to_int_vternop (value: Value.t) : Ast.V128Op.iternop =
   match sl_case value with
   | Some ([[{ it = Keyword "RelaxedLaneselect"; _ }]], []) -> RelaxedLaneselect
-  | Some ([[{ it = Keyword "RelaxedDotAdd"; _ }]], []) -> RelaxedDotAdd
+  | Some ([[{ it = Keyword "RelaxedDotAddS"; _ }]], []) -> RelaxedDotAddS
   | _ -> failwith "Expected viternop"
 
 and sl_to_float_vternop (value: Value.t) : Ast.V128Op.fternop =
@@ -606,53 +583,43 @@ and sl_to_float_vternop (value: Value.t) : Ast.V128Op.fternop =
   | Some ([[{ it = Keyword "RelaxedNmadd"; _ }]], []) -> RelaxedNmadd
   | _ -> failwith "Expected vfternop"
 
-and sl_to_vternop (value: Value.t) : Ast.vec_ternop = sl_to_vop sl_to_int_vternop sl_to_float_vternop value
+and sl_to_vternop (value: Value.t) : Ast.vternop = sl_to_vop sl_to_int_vternop sl_to_float_vternop value
 
 and sl_to_int_vcvtop (value: Value.t) : Ast.V128Op.icvtop =
   match sl_case value with
-  | Some ([[{ it = Keyword "ExtendLowS"; _ }]], []) -> ExtendLowS
-  | Some ([[{ it = Keyword "ExtendLowU"; _ }]], []) -> ExtendLowU
-  | Some ([[{ it = Keyword "ExtendHighS"; _ }]], []) -> ExtendHighS
-  | Some ([[{ it = Keyword "ExtendHighU"; _ }]], []) -> ExtendHighU
-  | Some ([[{ it = Keyword "ExtAddPairwiseS"; _ }]], []) -> ExtAddPairwiseS
-  | Some ([[{ it = Keyword "ExtAddPairwiseU"; _ }]], []) -> ExtAddPairwiseU
-  | Some ([[{ it = Keyword "TruncSatSF32x4"; _ }]], []) -> TruncSatSF32x4
-  | Some ([[{ it = Keyword "TruncSatUF32x4"; _ }]], []) -> TruncSatUF32x4
-  | Some ([[{ it = Keyword "TruncSatSZeroF64x2"; _ }]], []) -> TruncSatSZeroF64x2
-  | Some ([[{ it = Keyword "TruncSatUZeroF64x2"; _ }]], []) -> TruncSatUZeroF64x2
-  | Some ([[{ it = Keyword "RelaxedTruncSF32x4"; _ }]], []) -> RelaxedTruncSF32x4
-  | Some ([[{ it = Keyword "RelaxedTruncUF32x4"; _ }]], []) -> RelaxedTruncUF32x4
-  | Some ([[{ it = Keyword "RelaxedTruncSZeroF64x2"; _ }]], []) -> RelaxedTruncSZeroF64x2
-  | Some ([[{ it = Keyword "RelaxedTruncUZeroF64x2"; _ }]], []) -> RelaxedTruncUZeroF64x2
+  | Some (([{ it = Keyword "Extend"; _ }] :: _), [half; sx]) -> Extend (sl_to_half half, sl_to_sx sx)
+  | Some (([{ it = Keyword "ExtAddPairwise"; _ }] :: _), [sx]) -> ExtAddPairwise (sl_to_sx sx)
+  | Some (([{ it = Keyword "TruncSatF32x4"; _ }] :: _), [sx]) -> TruncSatF32x4 (sl_to_sx sx)
+  | Some (([{ it = Keyword "TruncSatZeroF64x2"; _ }] :: _), [sx]) -> TruncSatZeroF64x2 (sl_to_sx sx)
+  | Some (([{ it = Keyword "RelaxedTruncF32x4"; _ }] :: _), [sx]) -> RelaxedTruncF32x4 (sl_to_sx sx)
+  | Some (([{ it = Keyword "RelaxedTruncZeroF64x2"; _ }] :: _), [sx]) -> RelaxedTruncZeroF64x2 (sl_to_sx sx)
   | _ -> failwith "Expected vicvtop"
 
 and sl_to_float_vcvtop (value: Value.t) : Ast.V128Op.fcvtop =
   match sl_case value with
   | Some ([[{ it = Keyword "DemoteZeroF64x2"; _ }]], []) -> DemoteZeroF64x2
   | Some ([[{ it = Keyword "PromoteLowF32x4"; _ }]], []) -> PromoteLowF32x4
-  | Some ([[{ it = Keyword "ConvertSI32x4"; _ }]], []) -> ConvertSI32x4
-  | Some ([[{ it = Keyword "ConvertUI32x4"; _ }]], []) -> ConvertUI32x4
+  | Some (([{ it = Keyword "ConvertI32x4"; _ }] :: _), [sx]) -> ConvertI32x4 (sl_to_sx sx)
   | _ -> failwith "Expected vfcvtop"
 
-and sl_to_vcvtop (value: Value.t) : Ast.vec_cvtop = sl_to_vop sl_to_int_vcvtop sl_to_float_vcvtop value
+and sl_to_vcvtop (value: Value.t) : Ast.vcvtop = sl_to_vop sl_to_int_vcvtop sl_to_float_vcvtop value
 
 and sl_to_int_vshiftop (value: Value.t) : Ast.V128Op.ishiftop =
   match sl_case value with
   | Some ([[{ it = Keyword "Shl"; _ }]], []) -> Shl
-  | Some ([[{ it = Keyword "ShrS"; _ }]], []) -> ShrS
-  | Some ([[{ it = Keyword "ShrU"; _ }]], []) -> ShrU
+  | Some (([{ it = Keyword "Shr"; _ }] :: _), [sx]) -> Shr (sl_to_sx sx)
   | _ -> failwith "Expected vishiftop"
 
-and sl_to_vshiftop (value: Value.t) : Ast.vec_shiftop = sl_to_vop sl_to_int_vshiftop (fun _ -> failwith "Expected integer vshiftop lane") value
+and sl_to_vshiftop (value: Value.t) : Ast.vshiftop = sl_to_vop sl_to_int_vshiftop (fun _ -> failwith "Expected integer vshiftop lane") value
 
 and sl_to_int_vbitmaskop (value: Value.t) : Ast.V128Op.ibitmaskop =
   match sl_case value with
   | Some ([[{ it = Keyword "Bitmask"; _ }]], []) -> Bitmask
   | _ -> failwith "Expected vibitmaskop"
 
-and sl_to_vbitmaskop (value: Value.t) : Ast.vec_bitmaskop = sl_to_vop sl_to_int_vbitmaskop (fun _ -> failwith "Expected integer vbitmaskop lane") value
+and sl_to_vbitmaskop (value: Value.t) : Ast.vbitmaskop = sl_to_vop sl_to_int_vbitmaskop (fun _ -> failwith "Expected integer vbitmaskop lane") value
 
-and sl_to_vvtestop (value: Value.t) : Ast.vec_vtestop =
+and sl_to_vvtestop (value: Value.t) : Ast.vvtestop =
   match sl_case value with
   | Some (([{ it = Keyword "V128"; _ }] :: _), [op]) ->
     (match sl_case op with
@@ -660,7 +627,7 @@ and sl_to_vvtestop (value: Value.t) : Ast.vec_vtestop =
     | _ -> failwith "Expected vvtestop")
   | _ -> failwith "Expected vvtestop_"
 
-and sl_to_vvunop (value: Value.t) : Ast.vec_vunop =
+and sl_to_vvunop (value: Value.t) : Ast.vvunop =
   match sl_case value with
   | Some (([{ it = Keyword "V128"; _ }] :: _), [op]) ->
     (match sl_case op with
@@ -668,7 +635,7 @@ and sl_to_vvunop (value: Value.t) : Ast.vec_vunop =
     | _ -> failwith "Expected vvunop")
   | _ -> failwith "Expected vvunop_"
 
-and sl_to_vvbinop (value: Value.t) : Ast.vec_vbinop =
+and sl_to_vvbinop (value: Value.t) : Ast.vvbinop =
   match sl_case value with
   | Some (([{ it = Keyword "V128"; _ }] :: _), [op]) ->
     (match sl_case op with
@@ -679,7 +646,7 @@ and sl_to_vvbinop (value: Value.t) : Ast.vec_vbinop =
     | _ -> failwith "Expected vvbinop")
   | _ -> failwith "Expected vvbinop_"
 
-and sl_to_vvternop (value: Value.t) : Ast.vec_vternop =
+and sl_to_vvternop (value: Value.t) : Ast.vvternop =
   match sl_case value with
   | Some (([{ it = Keyword "V128"; _ }] :: _), [op]) ->
     (match sl_case op with
@@ -692,13 +659,13 @@ and sl_to_vnsplatop (value: Value.t) : Ast.V128Op.nsplatop =
   | Some ([[{ it = Keyword "Splat"; _ }]], []) -> Splat
   | _ -> failwith "Expected vnsplatop"
 
-and sl_to_vsplatop (value: Value.t) : Ast.vec_splatop = sl_to_vop sl_to_vnsplatop sl_to_vnsplatop value
+and sl_to_vsplatop (value: Value.t) : Ast.vsplatop = sl_to_vop sl_to_vnsplatop sl_to_vnsplatop value
 
-and sl_to_vnextractop (value: Value.t) : Pack.extension Ast.V128Op.nextractop =
+and sl_to_vnextractop (value: Value.t) : Pack.sx Ast.V128Op.nextractop =
   match sl_case value with
   | Some (([{ it = Keyword "Extract"; _ }] :: _), [tuple]) ->
-    let i, ext = Unwrap.unwrap_tuple_v_two tuple in
-    Extract (sl_to_nat i, sl_to_extension ext)
+    let i, sx = Unwrap.unwrap_tuple_v_two tuple in
+    Extract (sl_to_laneidx i, sl_to_sx sx)
   | _ -> failwith "Expected int vnextractop"
 
 and sl_to_vnextractop' (value: Value.t) : unit Ast.V128Op.nextractop =
@@ -706,10 +673,10 @@ and sl_to_vnextractop' (value: Value.t) : unit Ast.V128Op.nextractop =
   | Some (([{ it = Keyword "Extract"; _ }] :: _), [tuple]) ->
     let i, void = Unwrap.unwrap_tuple_v_two tuple in
     sl_to_void void;
-    Extract (sl_to_nat i, ())
+    Extract (sl_to_laneidx i, ())
   | _ -> failwith "Expected float vnextractop"
 
-and sl_to_vextractop (value: Value.t) : Ast.vec_extractop =
+and sl_to_vextractop (value: Value.t) : Ast.vextractop =
   match sl_case value with
   | Some (([{ it = Keyword "V128"; _ }] :: _), [vop]) ->
     (match sl_case vop with
@@ -724,10 +691,10 @@ and sl_to_vextractop (value: Value.t) : Ast.vec_extractop =
 
 and sl_to_vnreplaceop (value: Value.t) : Ast.V128Op.nreplaceop =
   match sl_case value with
-  | Some (([{ it = Keyword "Replace"; _ }] :: _), [i]) -> Replace (sl_to_nat i)
+  | Some (([{ it = Keyword "Replace"; _ }] :: _), [i]) -> Replace (sl_to_laneidx i)
   | _ -> failwith "Expected vnreplaceop"
 
-and sl_to_vreplaceop (value: Value.t) : Ast.vec_replaceop = sl_to_vop sl_to_vnreplaceop sl_to_vnreplaceop value
+and sl_to_vreplaceop (value: Value.t) : Ast.vreplaceop = sl_to_vop sl_to_vnreplaceop sl_to_vnreplaceop value
 
 and sl_to_instr' (value: Value.t) : Ast.instr' =
   match sl_case value with
@@ -772,8 +739,8 @@ and sl_to_instr' (value: Value.t) : Ast.instr' =
   | Some (([{ it = Keyword "STORE"; _ }] :: _), [idx; op]) -> Store (sl_to_idx idx, sl_to_storeop op)
   | Some (([{ it = Keyword "VEC.LOAD"; _ }] :: _), [idx; op]) -> VecLoad (sl_to_idx idx, sl_to_vec_loadop op)
   | Some (([{ it = Keyword "VEC.STORE"; _ }] :: _), [idx; op]) -> VecStore (sl_to_idx idx, sl_to_vec_storeop op)
-  | Some (([{ it = Keyword "VEC.LOAD_LANE"; _ }] :: _), [idx; op; i]) -> VecLoadLane (sl_to_idx idx, sl_to_vec_laneop op, sl_to_int i)
-  | Some (([{ it = Keyword "VEC.STORE_LANE"; _ }] :: _), [idx; op; i]) -> VecStoreLane (sl_to_idx idx, sl_to_vec_laneop op, sl_to_int i)
+  | Some (([{ it = Keyword "VEC.LOAD_LANE"; _ }] :: _), [idx; op; i]) -> VecLoadLane (sl_to_idx idx, sl_to_vec_laneop op, sl_to_laneidx i)
+  | Some (([{ it = Keyword "VEC.STORE_LANE"; _ }] :: _), [idx; op; i]) -> VecStoreLane (sl_to_idx idx, sl_to_vec_laneop op, sl_to_laneidx i)
   | Some (([{ it = Keyword "MEMORY.SIZE"; _ }] :: _), [idx]) -> MemorySize (sl_to_idx idx)
   | Some (([{ it = Keyword "MEMORY.GROW"; _ }] :: _), [idx]) -> MemoryGrow (sl_to_idx idx)
   | Some (([{ it = Keyword "MEMORY.FILL"; _ }] :: _), [idx]) -> MemoryFill (sl_to_idx idx)
@@ -788,15 +755,15 @@ and sl_to_instr' (value: Value.t) : Ast.instr' =
   | Some (([{ it = Keyword "REF.CAST"; _ }] :: _), [rt]) -> RefCast (sl_to_ref_type rt)
   | Some ([[{ it = Keyword "REF.EQ"; _ }]], []) -> RefEq
   | Some ([[{ it = Keyword "REF.I31"; _ }]], []) -> RefI31
-  | Some (([{ it = Keyword "I31.GET"; _ }] :: _), [ext]) -> I31Get (sl_to_extension ext)
+  | Some (([{ it = Keyword "I31.GET"; _ }] :: _), [sx]) -> I31Get (sl_to_sx sx)
   | Some (([{ it = Keyword "STRUCT.NEW"; _ }] :: _), [idx; initop]) -> StructNew (sl_to_idx idx, sl_to_initop initop)
-  | Some (([{ it = Keyword "STRUCT.GET"; _ }] :: _), [idx1; idx2; ext_opt]) -> StructGet (sl_to_idx idx1, sl_to_idx idx2, sl_to_opt sl_to_extension ext_opt)
-  | Some (([{ it = Keyword "STRUCT.SET"; _ }] :: _), [idx1; idx2]) -> StructSet (sl_to_idx idx1, sl_to_idx idx2)
+  | Some (([{ it = Keyword "STRUCT.GET"; _ }] :: _), [idx1; idx2; sx_opt]) -> StructGet (sl_to_idx idx1, sl_to_nat32 idx2, sl_to_opt sl_to_sx sx_opt)
+  | Some (([{ it = Keyword "STRUCT.SET"; _ }] :: _), [idx1; idx2]) -> StructSet (sl_to_idx idx1, sl_to_nat32 idx2)
   | Some (([{ it = Keyword "ARRAY.NEW"; _ }] :: _), [idx; initop]) -> ArrayNew (sl_to_idx idx, sl_to_initop initop)
   | Some (([{ it = Keyword "ARRAY.NEW_FIXED"; _ }] :: _), [idx; n]) -> ArrayNewFixed (sl_to_idx idx, sl_to_nat32 n)
   | Some (([{ it = Keyword "ARRAY.NEW_ELEM"; _ }] :: _), [idx1; idx2]) -> ArrayNewElem (sl_to_idx idx1, sl_to_idx idx2)
   | Some (([{ it = Keyword "ARRAY.NEW_DATA"; _ }] :: _), [idx1; idx2]) -> ArrayNewData (sl_to_idx idx1, sl_to_idx idx2)
-  | Some (([{ it = Keyword "ARRAY.GET"; _ }] :: _), [idx; ext_opt]) -> ArrayGet (sl_to_idx idx, sl_to_opt sl_to_extension ext_opt)
+  | Some (([{ it = Keyword "ARRAY.GET"; _ }] :: _), [idx; sx_opt]) -> ArrayGet (sl_to_idx idx, sl_to_opt sl_to_sx sx_opt)
   | Some (([{ it = Keyword "ARRAY.SET"; _ }] :: _), [idx]) -> ArraySet (sl_to_idx idx)
   | Some ([[{ it = Keyword "ARRAY.LEN"; _ }]], []) -> ArrayLen
   | Some (([{ it = Keyword "ARRAY.COPY"; _ }] :: _), [idx1; idx2]) -> ArrayCopy (sl_to_idx idx1, sl_to_idx idx2)
@@ -833,30 +800,20 @@ and sl_to_instr (value: Value.t) : Ast.instr = sl_to_phrase sl_to_instr' value
 and sl_to_const (value: Value.t) : Ast.const =
   Wasm_interpreter.Source.((sl_to_list sl_to_instr value) @@ no_region)
 
-and sl_to_global_type (value: Value.t) : Types.global_type =
+and sl_to_global_type (value: Value.t) : Types.globaltype =
   match sl_case value with
   | Some (([{ it = Keyword "GlobalT"; _ }] :: _), [mut; vt]) ->
     GlobalT (sl_to_mut mut, sl_to_val_type vt)
   | _ -> failwith "Expected globaltype"
 
-and sl_to_global' (value: Value.t) : Ast.global' =
-  match (value.note.typ, value.it) with
-  | VarT ({ it = "global"; _ }, _), StructV valuefields ->
-    let _atoms, values = List.split valuefields in
-    (match values with
-    | [ gtype; ginit ] ->
-      {
-        gtype = sl_to_global_type gtype;
-        ginit = sl_to_const ginit;
-      }
-    | _ -> failwith "Expect 2 global fields")
-  | _ -> failwith "Expect global with StructV, but different value is given."
-
-and sl_to_global (value: Value.t) : Ast.global = sl_to_phrase sl_to_global' value
+and sl_to_tag_type (value: Value.t) : Types.tagtype =
+  match sl_case value with
+  | Some (([{ it = Keyword "TagT"; _ }] :: _), [tu]) -> TagT (sl_to_typeuse tu)
+  | _ -> failwith "Expected tagtype"
 
 and sl_to_name (value: Value.t) : Ast.name = Unwrap.unwrap_text_v value |> Wasm_interpreter.Utf8.decode
 
-and sl_to_addr_type (value: Value.t) : Types.addr_type =
+and sl_to_addr_type (value: Value.t) : Types.addrtype =
   match sl_case value with
   | Some ([[{ it = Keyword "I32AT"; _ }]], []) -> I32AT
   | Some ([[{ it = Keyword "I64AT"; _ }]], []) -> I64AT
@@ -871,201 +828,121 @@ and sl_to_limits (value: Value.t) : Types.limits =
     | _ -> failwith "Expect 2 limits fields")
   | _ -> failwith "Expected limits"
 
-and sl_to_table_type (value: Value.t) : Types.table_type =
+and sl_to_table_type (value: Value.t) : Types.tabletype =
   match sl_case value with
   | Some (([{ it = Keyword "TableT"; _ }] :: _), [at; limits; rt]) -> TableT (sl_to_addr_type at, sl_to_limits limits, sl_to_ref_type rt)
   | _ -> failwith "Expected tabletype"
 
-and sl_to_memory_type (value: Value.t) : Types.memory_type =
+and sl_to_memory_type (value: Value.t) : Types.memorytype =
   match sl_case value with
   | Some (([{ it = Keyword "MemoryT"; _ }] :: _), [at; limits]) -> MemoryT (sl_to_addr_type at, sl_to_limits limits)
   | _ -> failwith "Expected memtype"
 
-and sl_to_table' (value: Value.t) : Ast.table' =
-  match (value.note.typ, value.it) with
-  | VarT ({ it = "table"; _ }, _), StructV valuefields ->
-    let _atoms, values = List.split valuefields in
-    (match values with
-    | [ttype; tinit] -> { ttype = sl_to_table_type ttype; tinit = sl_to_const tinit }
-    | _ -> failwith "Expect 2 table fields")
-  | _ -> failwith "Expect table with StructV, but different value is given."
-
-and sl_to_table (value: Value.t) : Ast.table = sl_to_phrase sl_to_table' value
-
-and sl_to_memory' (value: Value.t) : Ast.memory' =
-  match (value.note.typ, value.it) with
-  | VarT ({ it = "memory"; _ }, _), StructV valuefields ->
-    let _atoms, values = List.split valuefields in
-    (match values with
-    | [mtype] -> { mtype = sl_to_memory_type mtype }
-    | _ -> failwith "Expect 1 memory field")
-  | _ -> failwith "Expect memory with StructV, but different value is given."
-
-and sl_to_memory (value: Value.t) : Ast.memory = sl_to_phrase sl_to_memory' value
+and sl_to_extern_type (value: Value.t) : Types.externtype =
+  match sl_case value with
+  | Some (([{ it = Keyword "ExtTagT"; _ }] :: _), [tt]) -> ExternTagT (sl_to_tag_type tt)
+  | Some (([{ it = Keyword "ExtGlobalT"; _ }] :: _), [gt]) -> ExternGlobalT (sl_to_global_type gt)
+  | Some (([{ it = Keyword "ExtMemoryT"; _ }] :: _), [mt]) -> ExternMemoryT (sl_to_memory_type mt)
+  | Some (([{ it = Keyword "ExtTableT"; _ }] :: _), [tt]) -> ExternTableT (sl_to_table_type tt)
+  | Some (([{ it = Keyword "ExtFunct"; _ }] :: _), [tu]) -> ExternFuncT (sl_to_typeuse tu)
+  | _ -> failwith "Expected externtype"
 
 and sl_to_tag' (value: Value.t) : Ast.tag' =
-  match (value.note.typ, value.it) with
-  | VarT ({ it = "tag"; _ }, _), StructV valuefields ->
-    let _atoms, values = List.split valuefields in
-    (match values with
-    | [tgtype] -> { tgtype = sl_to_idx tgtype }
-    | _ -> failwith "Expect 1 tag field")
-  | _ -> failwith "Expect tag with StructV, but different value is given."
+  match sl_case value with
+  | Some (([{ it = Keyword "Tag"; _ }] :: _), [tt]) -> Tag (sl_to_tag_type tt)
+  | _ -> failwith "Expected tag"
 
 and sl_to_tag (value: Value.t) : Ast.tag = sl_to_phrase sl_to_tag' value
 
+and sl_to_global' (value: Value.t) : Ast.global' =
+  match sl_case value with
+  | Some (([{ it = Keyword "Global"; _ }] :: _), [gt; const]) -> Global (sl_to_global_type gt, sl_to_const const)
+  | _ -> failwith "Expected global"
+
+and sl_to_global (value: Value.t) : Ast.global = sl_to_phrase sl_to_global' value
+
+and sl_to_memory' (value: Value.t) : Ast.memory' =
+  match sl_case value with
+  | Some (([{ it = Keyword "Memory"; _ }] :: _), [mt]) -> Memory (sl_to_memory_type mt)
+  | _ -> failwith "Expected memory"
+
+and sl_to_memory (value: Value.t) : Ast.memory = sl_to_phrase sl_to_memory' value
+
+and sl_to_table' (value: Value.t) : Ast.table' =
+  match sl_case value with
+  | Some (([{ it = Keyword "Table"; _ }] :: _), [tt; const]) -> Table (sl_to_table_type tt, sl_to_const const)
+  | _ -> failwith "Expected table"
+
+and sl_to_table (value: Value.t) : Ast.table = sl_to_phrase sl_to_table' value
+
 and sl_to_local' (value: Value.t) : Ast.local' =
-  match (value.note.typ, value.it) with
-  | VarT ({ it = "local"; _ }, _), StructV valuefields ->
-    let _atoms, values = List.split valuefields in
-    (match values with
-    | [ltype] -> { ltype = sl_to_val_type ltype }
-    | _ -> failwith "Expect 1 local field")
-  | _ -> failwith "Expect local with StructV, but different value is given."
+  match sl_case value with
+  | Some (([{ it = Keyword "Local"; _ }] :: _), [vt]) -> Local (sl_to_val_type vt)
+  | _ -> failwith "Expected local"
 
 and sl_to_local (value: Value.t) : Ast.local = sl_to_phrase sl_to_local' value
 
 and sl_to_func' (value: Value.t) : Ast.func' =
-  match (value.note.typ, value.it) with
-  | VarT ({ it = "func"; _ }, _), StructV valuefields ->
-    let _atoms, values = List.split valuefields in
-    (match values with
-    | [ftype; locals; body] ->
-      {
-        ftype = sl_to_idx ftype;
-        locals = sl_to_list sl_to_local locals;
-        body = sl_to_list sl_to_instr body;
-      }
-    | _ -> failwith "Expect 3 func fields")
-  | _ -> failwith "Expect func with StructV, but different value is given."
+  match sl_case value with
+  | Some (([{ it = Keyword "Func"; _ }] :: _), [idx; locals; body]) -> Func (sl_to_idx idx, sl_to_list sl_to_local locals, sl_to_list sl_to_instr body)
+  | _ -> failwith "Expected func"
 
 and sl_to_func (value: Value.t) : Ast.func = sl_to_phrase sl_to_func' value
 
+and sl_to_segment_mode' (value: Value.t) : Ast.segmentmode' =
+  match sl_case value with
+  | Some ([[{ it = Keyword "Passive"; _ }]], []) -> Passive
+  | Some (([{ it = Keyword "Active"; _ }] :: _), [idx; const]) -> Active (sl_to_idx idx, sl_to_const const)
+  | Some ([[{ it = Keyword "Declarative"; _ }]], []) -> Declarative
+  | _ -> failwith "Expected segmentmode"
+
+and sl_to_segment_mode (value: Value.t) : Ast.segmentmode = sl_to_phrase sl_to_segment_mode' value
+
+and sl_to_data' (value: Value.t) : Ast.data' =
+  match sl_case value with
+  | Some (([{ it = Keyword "Data"; _ }] :: _), [bytes; mode]) -> Data (Unwrap.unwrap_text_v bytes, sl_to_segment_mode mode)
+  | _ -> failwith "Expected data"
+
+and sl_to_data (value: Value.t) : Ast.data = sl_to_phrase sl_to_data' value
+
+and sl_to_elem' (value: Value.t) : Ast.elem' =
+  match sl_case value with
+  | Some (([{ it = Keyword "Elem"; _ }] :: _), [rt; consts; mode]) -> Elem (sl_to_ref_type rt, sl_to_list sl_to_const consts, sl_to_segment_mode mode)
+  | _ -> failwith "Expected elem"
+
+and sl_to_elem (value: Value.t) : Ast.elem = sl_to_phrase sl_to_elem' value
+
 and sl_to_start' (value: Value.t) : Ast.start' =
-  match (value.note.typ, value.it) with
-  | VarT ({ it = "start"; _ }, _), StructV valuefields ->
-    let _atoms, values = List.split valuefields in
-    (match values with
-    | [sfunc] -> { sfunc = sl_to_idx sfunc }
-    | _ -> failwith "Expect 1 start field")
-  | _ -> failwith "Expect start with StructV, but different value is given."
+  match sl_case value with
+  | Some (([{ it = Keyword "Start"; _ }] :: _), [idx]) -> Start (sl_to_idx idx)
+  | _ -> failwith "Expected start"
 
 and sl_to_start (value: Value.t) : Ast.start = sl_to_phrase sl_to_start' value
 
-and sl_to_elemmode' (value: Value.t) : Ast.segment_mode' =
+and sl_to_externidx' (value: Value.t) : Ast.externidx' =
   match sl_case value with
-  | Some ([[{ it = Keyword "Passive"; _ }]], []) -> Passive
-  | Some (([{ it = Keyword "Active"; _ }] :: _), [active]) ->
-    (match active.it with
-    | StructV valuefields ->
-      let _atoms, values = List.split valuefields in
-      (match values with
-      | [index; offset] -> Active { index = sl_to_idx index; offset = sl_to_const offset }
-      | _ -> failwith "Expect 2 active fields")
-    | _ -> failwith "Expect active struct")
-  | Some ([[{ it = Keyword "Declarative"; _ }]], []) -> Declarative
-  | _ -> failwith "Expected elemmode"
+  | Some (([{ it = Keyword "TagX"; _ }] :: _), [idx]) -> TagX (sl_to_idx idx)
+  | Some (([{ it = Keyword "GlobalX"; _ }] :: _), [idx]) -> GlobalX (sl_to_idx idx)
+  | Some (([{ it = Keyword "MemoryX"; _ }] :: _), [idx]) -> MemoryX (sl_to_idx idx)
+  | Some (([{ it = Keyword "TableX"; _ }] :: _), [idx]) -> TableX (sl_to_idx idx)
+  | Some (([{ it = Keyword "FuncX"; _ }] :: _), [idx]) -> FuncX (sl_to_idx idx)
+  | _ -> failwith "Expected externidx"
 
-and sl_to_elemmode (value: Value.t) : Ast.segment_mode = sl_to_phrase sl_to_elemmode' value
-
-and sl_to_elem' (value: Value.t) : Ast.elem_segment' =
-  match (value.note.typ, value.it) with
-  | VarT ({ it = "elem"; _ }, _), StructV valuefields ->
-    let _atoms, values = List.split valuefields in
-    (match values with
-    | [etype; einit; emode] ->
-      {
-        etype = sl_to_ref_type etype;
-        einit = sl_to_list sl_to_const einit;
-        emode = sl_to_elemmode emode;
-      }
-    | _ -> failwith "Expect 3 elem fields")
-  | _ -> failwith "Expect elem with StructV, but different value is given."
-
-and sl_to_elem (value: Value.t) : Ast.elem_segment = sl_to_phrase sl_to_elem' value
-
-and sl_to_datamode' (value: Value.t) : Ast.segment_mode' =
-  match sl_case value with
-  | Some ([[{ it = Keyword "Passive"; _ }]], []) -> Passive
-  | Some (([{ it = Keyword "Active"; _ }] :: _), [active]) ->
-    (match active.it with
-    | StructV valuefields ->
-      let _atoms, values = List.split valuefields in
-      (match values with
-      | [index; offset] -> Active { index = sl_to_idx index; offset = sl_to_const offset }
-      | _ -> failwith "Expect 2 active fields")
-    | _ -> failwith "Expect active struct")
-  | _ -> failwith "Expected datamode"
-
-and sl_to_datamode (value: Value.t) : Ast.segment_mode = sl_to_phrase sl_to_datamode' value
-
-and sl_to_data' (value: Value.t) : Ast.data_segment' =
-  match (value.note.typ, value.it) with
-  | VarT ({ it = "data"; _ }, _), StructV valuefields ->
-    let _atoms, values = List.split valuefields in
-    (match values with
-    | [dinit; dmode] ->
-      {
-        dinit = Unwrap.unwrap_text_v dinit;
-        dmode = sl_to_datamode dmode;
-      }
-    | _ -> failwith "Expect 2 data fields")
-  | _ -> failwith "Expect data with StructV, but different value is given."
-
-and sl_to_data (value: Value.t) : Ast.data_segment = sl_to_phrase sl_to_data' value
-
-and sl_to_import_desc' (value: Value.t) : Ast.import_desc' =
-  match sl_case value with
-  | Some (([{ it = Keyword "FuncImport"; _ }] :: _), [idx]) -> FuncImport (sl_to_idx idx)
-  | Some (([{ it = Keyword "TableImport"; _ }] :: _), [ttype]) -> TableImport (sl_to_table_type ttype)
-  | Some (([{ it = Keyword "MemImport"; _ }] :: _), [mtype]) -> MemoryImport (sl_to_memory_type mtype)
-  | Some (([{ it = Keyword "GlobalImport"; _ }] :: _), [gtype]) -> GlobalImport (sl_to_global_type gtype)
-  | Some (([{ it = Keyword "TagImport"; _ }] :: _), [idx]) -> TagImport (sl_to_idx idx)
-  | _ -> failwith "Expected importdesc"
-
-and sl_to_import_desc (value: Value.t) : Ast.import_desc = sl_to_phrase sl_to_import_desc' value
-
-and sl_to_import' (value: Value.t) : Ast.import' =
-  match (value.note.typ, value.it) with
-  | VarT ({ it = "import"; _ }, _), StructV valuefields ->
-    let _atoms, values = List.split valuefields in
-    (match values with
-    | [module_name; item_name; idesc] ->
-      {
-        module_name = sl_to_name module_name;
-        item_name = sl_to_name item_name;
-        idesc = sl_to_import_desc idesc;
-      }
-    | _ -> failwith "Expect 3 import fields")
-  | _ -> failwith "Expect import with StructV, but different value is given."
-
-and sl_to_import (value: Value.t) : Ast.import = sl_to_phrase sl_to_import' value
-
-and sl_to_export_desc' (value: Value.t) : Ast.export_desc' =
-  match sl_case value with
-  | Some (([{ it = Keyword "FuncExport"; _ }] :: _), [idx]) -> FuncExport (sl_to_idx idx)
-  | Some (([{ it = Keyword "TableExport"; _ }] :: _), [idx]) -> TableExport (sl_to_idx idx)
-  | Some (([{ it = Keyword "MemExport"; _ }] :: _), [idx]) -> MemoryExport (sl_to_idx idx)
-  | Some (([{ it = Keyword "GlobalExport"; _ }] :: _), [idx]) -> GlobalExport (sl_to_idx idx)
-  | Some (([{ it = Keyword "TagExport"; _ }] :: _), [idx]) -> TagExport (sl_to_idx idx)
-  | _ -> failwith "Expected exportdesc"
-
-and sl_to_export_desc (value: Value.t) : Ast.export_desc = sl_to_phrase sl_to_export_desc' value
+and sl_to_externidx (value: Value.t) : Ast.externidx = sl_to_phrase sl_to_externidx' value
 
 and sl_to_export' (value: Value.t) : Ast.export' =
-  match (value.note.typ, value.it) with
-  | VarT ({ it = "export"; _ }, _), StructV valuefields ->
-    let _atoms, values = List.split valuefields in
-    (match values with
-    | [name; edesc] ->
-      {
-        name = sl_to_name name;
-        edesc = sl_to_export_desc edesc;
-      }
-    | _ -> failwith "Expect 2 export fields")
-  | _ -> failwith "Expect export with StructV, but different value is given."
+  match sl_case value with
+  | Some (([{ it = Keyword "Export"; _ }] :: _), [name; xx]) -> Export (sl_to_name name, sl_to_externidx xx)
+  | _ -> failwith "Expected export"
 
 and sl_to_export (value: Value.t) : Ast.export = sl_to_phrase sl_to_export' value
+
+and sl_to_import' (value: Value.t) : Ast.import' =
+  match sl_case value with
+  | Some (([{ it = Keyword "Import"; _ }] :: _), [module_name; item_name; xt]) -> Import (sl_to_name module_name, sl_to_name item_name, sl_to_extern_type xt)
+  | _ -> failwith "Expected import"
+
+and sl_to_import (value: Value.t) : Ast.import = sl_to_phrase sl_to_import' value
 
 and sl_to_type (value : Value.t) : Ast.type_ = sl_to_phrase sl_to_rec_type value
 
@@ -1076,27 +953,27 @@ let sl_to_module' (value: Value.t) : Ast.module_' =
     (match values with
     | [
      types;
-     globals;
-     tables;
-     memories;
      tags;
+     globals;
+     memories;
+     tables;
      funcs;
-     start;
-     elems;
      datas;
+     elems;
+     start;
      imports;
      exports;
     ] ->
       {
         types = sl_to_list sl_to_type types;
-        globals = sl_to_list sl_to_global globals;
-        tables = sl_to_list sl_to_table tables;
-        memories = sl_to_list sl_to_memory memories;
         tags = sl_to_list sl_to_tag tags;
+        globals = sl_to_list sl_to_global globals;
+        memories = sl_to_list sl_to_memory memories;
+        tables = sl_to_list sl_to_table tables;
         funcs = sl_to_list sl_to_func funcs;
-        start = sl_to_opt sl_to_start start;
-        elems = sl_to_list sl_to_elem elems;
         datas = sl_to_list sl_to_data datas;
+        elems = sl_to_list sl_to_elem elems;
+        start = sl_to_opt sl_to_start start;
         imports = sl_to_list sl_to_import imports;
         exports = sl_to_list sl_to_export exports;
       }

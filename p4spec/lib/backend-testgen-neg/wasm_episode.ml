@@ -32,7 +32,7 @@ type grouped_command = {
   group : source_group;
 }
 
-let util_pos (position : Source.pos) : Util.Source.pos =
+let util_pos (position : Source.loc) : Util.Source.pos =
   { file = position.file; line = position.line; column = position.column }
 
 let util_region (region : Source.region) : Util.Source.region =
@@ -80,7 +80,7 @@ let remove_artifact wast_path =
 
 let syntax_error region message = Error (Phase.SyntaxError (util_region region, message))
 
-let compare_pos (left : Source.pos) (right : Source.pos) =
+let compare_pos (left : Source.loc) (right : Source.loc) =
   match Int.compare left.line right.line with
   | 0 -> Int.compare left.column right.column
   | comparison -> comparison
@@ -93,7 +93,7 @@ let line_offsets source =
     source;
   Array.of_list (List.rev !offsets)
 
-let offset_of_pos filename source offsets (position : Source.pos) =
+let offset_of_pos filename source offsets (position : Source.loc) =
   if position.file <> filename then
     Error ("region belongs to a different source file: " ^ position.file)
   else if position.line <= 0 || position.column < 0 then

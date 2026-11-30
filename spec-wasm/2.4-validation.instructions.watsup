@@ -2,10 +2,10 @@ relation Instrs_ok: context inferresulttype |- instr* : (inferresulttype, idx*) 
 relation Instr_ok: context inferresulttype |- instr : inferinstrtype              hint(input %0 %1 %2)
 relation Block_ok: context instrtype |- const : OK                                hint(input %0 %1 %2)
 
-relation Pack_ok: int |- packtype : OK   hint(input %0 %1)
+relation Pack_ok: int |- packsize : OK   hint(input %0 %1)
 rule Pack_ok:
-  i |- packtype : OK
-  -- if $($pack_size(packtype) < i)
+  i |- packsize : OK
+  -- if $($packed_size(packsize) < i)
 
 dec $check_uop_extends(unop_) : bool
 def $check_uop_extends(I32 (ExtendS _)) = true
@@ -16,13 +16,13 @@ def $check_uop_extends(uop) = false
 relation Unop_ok: |- unop_ : OK          hint(input %0)
 rule Unop_ok/i32:
   |- uop : OK
-  -- if uop = I32 (ExtendS packtype)
-  -- Pack_ok: $num_size($type_num<iunop, iunop, funop, funop>(uop)) |- packtype : OK
+  -- if uop = I32 (ExtendS packsize)
+  -- Pack_ok: $num_size($type_num<iunop, iunop, funop, funop>(uop)) |- packsize : OK
 
 rule Unop_ok/i64:
   |- uop : OK
-  -- if uop = I64 (ExtendS packtype)
-  -- Pack_ok: $num_size($type_num<iunop, iunop, funop, funop>(uop)) |- packtype : OK
+  -- if uop = I64 (ExtendS packsize)
+  -- Pack_ok: $num_size($type_num<iunop, iunop, funop, funop>(uop)) |- packsize : OK
 
 rule Unop_ok/else:
   |- uop : OK
@@ -52,17 +52,17 @@ rule Vecbinop_ok/else:
 
 relation Loadop_ok: context |- loadop_ : numtype  hint(input %0 %1)
 rule Loadop_ok/some-i32at:
-  C_0 |- { TYPE nt, ALIGN u32, OFFSET u64, PACK (packtype, extension) } : nt
-  -- Pack_ok: $num_size(nt) |- packtype : OK
-  -- if int_3 = $pack_size(packtype)
+  C_0 |- { TYPE nt, ALIGN u32, OFFSET u64, PACK (packsize, sx) } : nt
+  -- Pack_ok: $num_size(nt) |- packsize : OK
+  -- if int_3 = $packed_size(packsize)
   -- if $($lsl_(1, u32) >= 1) /\ $($lsl_(1, u32) <= int_3)
   -- if MemoryT I32AT lim = C_0.MEMS[0]
   -- if $(u64 < 4294967296)
 
 rule Loadop_ok/some-i64at:
-  C_0 |- { TYPE nt, ALIGN u32, OFFSET u64, PACK (packtype, extension) } : nt
-  -- Pack_ok: $num_size(nt) |- packtype : OK
-  -- if int_3 = $pack_size(packtype)
+  C_0 |- { TYPE nt, ALIGN u32, OFFSET u64, PACK (packsize, sx) } : nt
+  -- Pack_ok: $num_size(nt) |- packsize : OK
+  -- if int_3 = $packed_size(packsize)
   -- if $($lsl_(1, u32) >= 1) /\ $($lsl_(1, u32) <= int_3)
   -- if MemoryT I64AT lim = C_0.MEMS[0]
 
@@ -81,17 +81,17 @@ rule Loadop_ok/none-i64at:
 
 relation Storeop_ok: context |- storeop_ : numtype  hint(input %0 %1)
 rule Storeop_ok/some-i32at:
-  C_0 |- { TYPE nt, ALIGN u32, OFFSET u64, PACK packtype } : nt
-  -- Pack_ok: $num_size(nt) |- packtype : OK
-  -- if int_3 = $pack_size(packtype)
+  C_0 |- { TYPE nt, ALIGN u32, OFFSET u64, PACK packsize } : nt
+  -- Pack_ok: $num_size(nt) |- packsize : OK
+  -- if int_3 = $packed_size(packsize)
   -- if $($lsl_(1, u32) >= 1) /\ $($lsl_(1, u32) <= int_3)
   -- if MemoryT I32AT lim = C_0.MEMS[0]
   -- if $(u64 < 4294967296)
 
 rule Storeop_ok/some-i64at:
-  C_0 |- { TYPE nt, ALIGN u32, OFFSET u64, PACK packtype } : nt
-  -- Pack_ok: $num_size(nt) |- packtype : OK
-  -- if int_3 = $pack_size(packtype)
+  C_0 |- { TYPE nt, ALIGN u32, OFFSET u64, PACK packsize } : nt
+  -- Pack_ok: $num_size(nt) |- packsize : OK
+  -- if int_3 = $packed_size(packsize)
   -- if $($lsl_(1, u32) >= 1) /\ $($lsl_(1, u32) <= int_3)
   -- if MemoryT I64AT lim = C_0.MEMS[0]
 
@@ -110,17 +110,17 @@ rule Storeop_ok/none-i64at:
 
 relation Vloadop_ok: context |- vloadop_ : vectype  hint(input %0 %1)
 rule Vloadop_ok/some-i32at:
-  C_0 |- { TYPE vt, ALIGN u32, OFFSET u64, PACK (packtype, vextension) } : vt
-  -- Pack_ok: $vec_size(vt) |- packtype : OK
-  -- if int_3 = $pack_size(packtype)
+  C_0 |- { TYPE vt, ALIGN u32, OFFSET u64, PACK (packsize, vext) } : vt
+  -- Pack_ok: $vec_size(vt) |- packsize : OK
+  -- if int_3 = $packed_size(packsize)
   -- if $($lsl_(1, u32) >= 1) /\ $($lsl_(1, u32) <= int_3)
   -- if MemoryT I32AT lim = C_0.MEMS[0]
   -- if $(u64 < 4294967296)
 
 rule Vloadop_ok/some-i64at:
-  C_0 |- { TYPE vt, ALIGN u32, OFFSET u64, PACK (packtype, vextension) } : vt
-  -- Pack_ok: $vec_size(vt) |- packtype : OK
-  -- if int_3 = $pack_size(packtype)
+  C_0 |- { TYPE vt, ALIGN u32, OFFSET u64, PACK (packsize, vext) } : vt
+  -- Pack_ok: $vec_size(vt) |- packsize : OK
+  -- if int_3 = $packed_size(packsize)
   -- if $($lsl_(1, u32) >= 1) /\ $($lsl_(1, u32) <= int_3)
   -- if MemoryT I64AT lim = C_0.MEMS[0]
 
@@ -153,17 +153,17 @@ rule Vstoreop_ok/none-i64at:
 
 relation Vlaneop_ok: context |- vlaneop_ : vectype  hint(input %0 %1)
 rule Vlaneop_ok/some-i32at:
-  C_0 |- { TYPE vt, ALIGN u32, OFFSET u64, PACK packtype } : vt
-  -- Pack_ok: $vec_size(vt) |- packtype : OK
-  -- if int_3 = $pack_size(packtype)
+  C_0 |- { TYPE vt, ALIGN u32, OFFSET u64, PACK packsize } : vt
+  -- Pack_ok: $vec_size(vt) |- packsize : OK
+  -- if int_3 = $packed_size(packsize)
   -- if $($lsl_(1, u32) >= 1) /\ $($lsl_(1, u32) <= int_3)
   -- if MemoryT I32AT lim = C_0.MEMS[0]
   -- if $(u64 < 4294967296)
 
 rule Vlaneop_ok/some-i64at:
-  C_0 |- { TYPE vt, ALIGN u32, OFFSET u64, PACK packtype } : vt
-  -- Pack_ok: $vec_size(vt) |- packtype : OK
-  -- if int_3 = $pack_size(packtype)
+  C_0 |- { TYPE vt, ALIGN u32, OFFSET u64, PACK packsize } : vt
+  -- Pack_ok: $vec_size(vt) |- packsize : OK
+  -- if int_3 = $packed_size(packsize)
   -- if $($lsl_(1, u32) >= 1) /\ $($lsl_(1, u32) <= int_3)
   -- if MemoryT I64AT lim = C_0.MEMS[0]
 
@@ -259,10 +259,10 @@ rule Instr_ok/br_on_cast_fail:
 
 rule Instr_ok/call:
   C_0 irt |- CALL x : ({INS (NoEllipses, t_1*), OUTS (NoEllipses, t_2*)}, eps)
-  -- if FuncT t_1* t_2* = $functype_of_strtype($expanddt(C_0.FUNCS[x]))
+  -- if FuncT t_1* t_2* = $functype_of_comptype($expanddt(C_0.FUNCS[x]))
 
 rule Instr_ok/call_ref:
-  C_0 irt |- CALL_REF x : ({INS (NoEllipses, t_1* ++ [RefT (Null (DefHT C_0.TYPES[x]))]), OUTS (NoEllipses, t_2*)}, eps)
+  C_0 irt |- CALL_REF x : ({INS (NoEllipses, t_1* ++ [RefT (Null (UseHT (Def C_0.TYPES[x])))]), OUTS (NoEllipses, t_2*)}, eps)
   -- if FuncT t_1* t_2* = $func_type(C_0, x)
 
 rule Instr_ok/call_indirect:
@@ -276,11 +276,11 @@ rule Instr_ok/return:
 
 rule Instr_ok/return_call:
   C_0 irt |- RETURN_CALL x : ({INS (Ellipses, t_1*), OUTS (Ellipses, eps)}, eps)
-  -- if FuncT t_1* t_2* = $functype_of_strtype($expanddt(C_0.FUNCS[x]))
+  -- if FuncT t_1* t_2* = $functype_of_comptype($expanddt(C_0.FUNCS[x]))
   -- if $match_resulttype(C_0.TYPES, t_2*, C_0.RESULTS)
 
 rule Instr_ok/return_call_ref:
-  C_0 irt |- RETURN_CALL_REF x : ({INS (Ellipses, t_1* ++ [RefT (Null (DefHT C_0.TYPES[x]))]), OUTS (Ellipses, eps)}, eps)
+  C_0 irt |- RETURN_CALL_REF x : ({INS (Ellipses, t_1* ++ [RefT (Null (UseHT (Def C_0.TYPES[x])))]), OUTS (Ellipses, eps)}, eps)
   -- if FuncT t_1* t_2* = $func_type(C_0, x)
   -- if $match_resulttype(C_0.TYPES, t_2*, C_0.RESULTS)
 
@@ -293,8 +293,8 @@ rule Instr_ok/return_call_indirect:
 
 rule Instr_ok/throw:
   C_0 irt |- THROW x : ({INS (Ellipses, t_1*), OUTS (Ellipses, eps)}, eps)
-  -- if TagT dt = C_0.TAGS[x]
-  -- if FuncT t_1* t_2* = $functype_of_strtype($expanddt(dt))
+  -- if TagT tu = C_0.TAGS[x]
+  -- if FuncT t_1* t_2* = $functype_of_comptype($expanddt($deftype_of_typeuse(tu)))
 
 rule Instr_ok/throw_ref:
   C_0 irt |- THROW_REF : ({INS (Ellipses, [RefT (Null ExnHT)]), OUTS (Ellipses, eps)}, eps)
@@ -392,18 +392,18 @@ rule Instr_ok/vec.store:
   -- Vstoreop_ok: C_0 |- vstoreop_ : vt
 
 rule Instr_ok/vec.load_lane:
-  C_0 irt |- VEC.LOAD_LANE x vlaneop_ int_1 : ({INS (NoEllipses, [NumT $numtype_of_addrtype(at), VecT vt]), OUTS (NoEllipses, [VecT vt])}, eps)
-  -- if vlaneop_ = { TYPE _, ALIGN _, OFFSET _, PACK packtype }
+  C_0 irt |- VEC.LOAD_LANE x vlaneop_ laneidx : ({INS (NoEllipses, [NumT $numtype_of_addrtype(at), VecT vt]), OUTS (NoEllipses, [VecT vt])}, eps)
+  -- if vlaneop_ = { TYPE _, ALIGN _, OFFSET _, PACK packsize }
   -- if MemoryT at lim = C_0.MEMS[x]
   -- Vlaneop_ok: C_0 |- vlaneop_ : vt
-  -- if $(int_1 < ($vec_size(vt) / $pack_size(packtype)))
+  -- if $(laneidx < ($vec_size(vt) / $packed_size(packsize)))
 
 rule Instr_ok/vec.store_lane:
-  C_0 irt |- VEC.STORE_LANE x vlaneop_ int_1 : ({INS (NoEllipses, [NumT $numtype_of_addrtype(at), VecT vt]), OUTS (NoEllipses, eps)}, eps)
-  -- if vlaneop_ = { TYPE _, ALIGN _, OFFSET _, PACK packtype }
+  C_0 irt |- VEC.STORE_LANE x vlaneop_ laneidx : ({INS (NoEllipses, [NumT $numtype_of_addrtype(at), VecT vt]), OUTS (NoEllipses, eps)}, eps)
+  -- if vlaneop_ = { TYPE _, ALIGN _, OFFSET _, PACK packsize }
   -- if MemoryT at lim = C_0.MEMS[x]
   -- Vlaneop_ok: C_0 |- vlaneop_ : vt
-  -- if $(int_1 < ($vec_size(vt) / $pack_size(packtype)))
+  -- if $(laneidx < ($vec_size(vt) / $packed_size(packsize)))
 
 rule Instr_ok/memory.size:
   C_0 irt |- MEMORY.SIZE x : ({INS (NoEllipses, eps), OUTS (NoEllipses, [NumT $numtype_of_addrtype(at)])}, eps)
@@ -441,7 +441,7 @@ rule Instr_ok/ref.null:
   -- Heaptype_ok: C_0 |- ht : OK
 
 rule Instr_ok/ref.func:
-  C_0 irt |- REF.FUNC x : ({INS (NoEllipses, eps), OUTS (NoEllipses, [RefT (NoNull (DefHT dt))])}, eps)
+  C_0 irt |- REF.FUNC x : ({INS (NoEllipses, eps), OUTS (NoEllipses, [RefT (NoNull (UseHT (Def dt)))])}, eps)
   -- if dt = C_0.FUNCS[x]
   -- if $in_set<funcidx>(x, C_0.REFS.FUNCS)
 
@@ -470,21 +470,21 @@ rule Instr_ok/ref.i31:
   C_0 irt |- REF.I31 : ({INS (NoEllipses, [NumT I32T]), OUTS (NoEllipses, [RefT (NoNull I31HT)])}, eps)
 
 rule Instr_ok/i31.get:
-  C_0 irt |- I31.GET extension : ({INS (NoEllipses, [RefT (Null I31HT)]), OUTS (NoEllipses, [NumT I32T])}, eps)
+  C_0 irt |- I31.GET sx : ({INS (NoEllipses, [RefT (Null I31HT)]), OUTS (NoEllipses, [NumT I32T])}, eps)
 
 ;; Struct instructions
 rule Instr_ok/struct.new.explicit:
-  C_0 irt |- STRUCT.NEW x Explicit : ({INS (NoEllipses, t*), OUTS (NoEllipses, [RefT (NoNull (DefHT C_0.TYPES[x]))])}, eps)
+  C_0 irt |- STRUCT.NEW x Explicit : ({INS (NoEllipses, t*), OUTS (NoEllipses, [RefT (NoNull (UseHT (Def C_0.TYPES[x])))])}, eps)
   -- if StructT yt* = $struct_type(C_0, x)
   -- if (t = $unpacked_field_type(yt))*
 
 rule Instr_ok/struct.new.implicit:
-  C_0 irt |- STRUCT.NEW x Implicit : ({INS (NoEllipses, eps), OUTS (NoEllipses, [RefT (NoNull (DefHT C_0.TYPES[x]))])}, eps)
+  C_0 irt |- STRUCT.NEW x Implicit : ({INS (NoEllipses, eps), OUTS (NoEllipses, [RefT (NoNull (UseHT (Def C_0.TYPES[x])))])}, eps)
   -- if StructT yt* = $struct_type(C_0, x)
   -- (if $defaultable($unpacked_field_type(yt)))*
 
 rule Instr_ok/struct.get.some:
-  C_0 irt |- STRUCT.GET x y extension : ({INS (NoEllipses, [RefT (Null (DefHT C_0.TYPES[x]))]), OUTS (NoEllipses, [t])}, eps)
+  C_0 irt |- STRUCT.GET x y sx : ({INS (NoEllipses, [RefT (Null (UseHT (Def C_0.TYPES[x])))]), OUTS (NoEllipses, [t])}, eps)
   -- if StructT yt* = $struct_type(C_0, x)
   -- if $(y < |yt*|)
   -- if FieldT mut zt = yt*[y]
@@ -492,7 +492,7 @@ rule Instr_ok/struct.get.some:
   -- if t = $unpacked_storage_type(zt)
 
 rule Instr_ok/struct.get.none:
-  C_0 irt |- STRUCT.GET x y eps : ({INS (NoEllipses, [RefT (Null (DefHT C_0.TYPES[x]))]), OUTS (NoEllipses, [t])}, eps)
+  C_0 irt |- STRUCT.GET x y eps : ({INS (NoEllipses, [RefT (Null (UseHT (Def C_0.TYPES[x])))]), OUTS (NoEllipses, [t])}, eps)
   -- if StructT yt* = $struct_type(C_0, x)
   -- if $(y < |yt*|)
   -- if FieldT mut zt = yt*[y]
@@ -500,7 +500,7 @@ rule Instr_ok/struct.get.none:
   -- if t = $unpacked_storage_type(zt)
 
 rule Instr_ok/struct.set:
-  C_0 irt |- STRUCT.SET x y : ({INS (NoEllipses, [RefT (Null (DefHT C_0.TYPES[x])), t]), OUTS (NoEllipses, eps)}, eps)
+  C_0 irt |- STRUCT.SET x y : ({INS (NoEllipses, [RefT (Null (UseHT (Def C_0.TYPES[x]))), t]), OUTS (NoEllipses, eps)}, eps)
   -- if StructT yt* = $struct_type(C_0, x)
   -- if $(y < |yt*|)
   -- if FieldT mut zt = yt*[y]
@@ -509,47 +509,47 @@ rule Instr_ok/struct.set:
 
 ;; Array instructions
 rule Instr_ok/array.new.explicit:
-  C_0 irt |- ARRAY.NEW x Explicit : ({INS (NoEllipses, [t, NumT I32T]), OUTS (NoEllipses, [RefT (NoNull (DefHT C_0.TYPES[x]))])}, eps)
+  C_0 irt |- ARRAY.NEW x Explicit : ({INS (NoEllipses, [t, NumT I32T]), OUTS (NoEllipses, [RefT (NoNull (UseHT (Def C_0.TYPES[x])))])}, eps)
   -- if ArrayT yt = $array_type(C_0, x)
   -- if t = $unpacked_field_type(yt)
 
 rule Instr_ok/array.new.implicit:
-  C_0 irt |- ARRAY.NEW x Implicit : ({INS (NoEllipses, [NumT I32T]), OUTS (NoEllipses, [RefT (NoNull (DefHT C_0.TYPES[x]))])}, eps)
+  C_0 irt |- ARRAY.NEW x Implicit : ({INS (NoEllipses, [NumT I32T]), OUTS (NoEllipses, [RefT (NoNull (UseHT (Def C_0.TYPES[x])))])}, eps)
   -- if ArrayT yt = $array_type(C_0, x)
   -- if $defaultable($unpacked_field_type(yt))
 
 rule Instr_ok/array.new.fixed:
-  C_0 irt |- ARRAY.NEW_FIXED x n : ({INS (NoEllipses, t*), OUTS (NoEllipses, [RefT (NoNull (DefHT C_0.TYPES[x]))])}, eps)
+  C_0 irt |- ARRAY.NEW_FIXED x n : ({INS (NoEllipses, t*), OUTS (NoEllipses, [RefT (NoNull (UseHT (Def C_0.TYPES[x])))])}, eps)
   -- if ArrayT yt = $array_type(C_0, x)
   -- if t* = $make_<valtype>($unpacked_field_type(yt), n)
 
 rule Instr_ok/array.new.elem:
-  C_0 irt |- ARRAY.NEW_ELEM x y : ({INS (NoEllipses, [NumT I32T, NumT I32T]), OUTS (NoEllipses, [RefT (NoNull (DefHT C_0.TYPES[x]))])}, eps)
+  C_0 irt |- ARRAY.NEW_ELEM x y : ({INS (NoEllipses, [NumT I32T, NumT I32T]), OUTS (NoEllipses, [RefT (NoNull (UseHT (Def C_0.TYPES[x])))])}, eps)
   -- if ArrayT yt = $array_type(C_0, x)
   -- if rt = C_0.ELEMS[y]
   -- if $match_valtype(C_0.TYPES, RefT rt, $unpacked_field_type(yt))
 
 rule Instr_ok/array.new.data:
-  C_0 irt |- ARRAY.NEW_DATA x y : ({INS (NoEllipses, [NumT I32T, NumT I32T]), OUTS (NoEllipses, [RefT (NoNull (DefHT C_0.TYPES[x]))])}, eps)
+  C_0 irt |- ARRAY.NEW_DATA x y : ({INS (NoEllipses, [NumT I32T, NumT I32T]), OUTS (NoEllipses, [RefT (NoNull (UseHT (Def C_0.TYPES[x])))])}, eps)
   -- if ArrayT yt = $array_type(C_0, x)
   -- if C_0.DATAS[y] = OK
   -- if t = $unpacked_field_type(yt)
   -- if $is_num_type(t) \/ $is_vec_type(t)
 
 rule Instr_ok/array.get.some:
-  C_0 irt |- ARRAY.GET x extension : ({INS (NoEllipses, [RefT (Null (DefHT C_0.TYPES[x])), NumT I32T]), OUTS (NoEllipses, [t])}, eps)
+  C_0 irt |- ARRAY.GET x sx : ({INS (NoEllipses, [RefT (Null (UseHT (Def C_0.TYPES[x]))), NumT I32T]), OUTS (NoEllipses, [t])}, eps)
   -- if ArrayT (FieldT mut zt) = $array_type(C_0, x)
   -- if $is_packed_storage_type(zt)
   -- if t = $unpacked_storage_type(zt)
 
 rule Instr_ok/array.get.none:
-  C_0 irt |- ARRAY.GET x eps : ({INS (NoEllipses, [RefT (Null (DefHT C_0.TYPES[x])), NumT I32T]), OUTS (NoEllipses, [t])}, eps)
+  C_0 irt |- ARRAY.GET x eps : ({INS (NoEllipses, [RefT (Null (UseHT (Def C_0.TYPES[x]))), NumT I32T]), OUTS (NoEllipses, [t])}, eps)
   -- if ArrayT (FieldT mut zt) = $array_type(C_0, x)
   -- if ~$is_packed_storage_type(zt)
   -- if t = $unpacked_storage_type(zt)
 
 rule Instr_ok/array.set:
-  C_0 irt |- ARRAY.SET x : ({INS (NoEllipses, [RefT (Null (DefHT C_0.TYPES[x])), NumT I32T, t]), OUTS (NoEllipses, eps)}, eps)
+  C_0 irt |- ARRAY.SET x : ({INS (NoEllipses, [RefT (Null (UseHT (Def C_0.TYPES[x]))), NumT I32T, t]), OUTS (NoEllipses, eps)}, eps)
   -- if ArrayT (FieldT Var zt) = $array_type(C_0, x)
   -- if t = $unpacked_storage_type(zt)
 
@@ -557,20 +557,20 @@ rule Instr_ok/array.len:
   C_0 irt |- ARRAY.LEN : ({INS (NoEllipses, [RefT (Null ArrayHT)]), OUTS (NoEllipses, [NumT I32T])}, eps)
 
 rule Instr_ok/array.copy:
-  C_0 irt |- ARRAY.COPY x y : ({INS (NoEllipses, [RefT (Null (DefHT C_0.TYPES[x])), NumT I32T, RefT (Null (DefHT C_0.TYPES[y])), NumT I32T, NumT I32T]), OUTS (NoEllipses, eps)}, eps)
+  C_0 irt |- ARRAY.COPY x y : ({INS (NoEllipses, [RefT (Null (UseHT (Def C_0.TYPES[x]))), NumT I32T, RefT (Null (UseHT (Def C_0.TYPES[y]))), NumT I32T, NumT I32T]), OUTS (NoEllipses, eps)}, eps)
   -- if ArrayT (FieldT mut_1 zt_1) = $array_type(C_0, x)
   -- if ArrayT (FieldT mut_2 zt_2) = $array_type(C_0, y)
   -- if mut_1 = Var
   -- if $match_storagetype(C_0.TYPES, zt_2, zt_1)
 
 rule Instr_ok/array.fill:
-  C_0 irt |- ARRAY.FILL x : ({INS (NoEllipses, [RefT (Null (DefHT C_0.TYPES[x])), NumT I32T, t, NumT I32T]), OUTS (NoEllipses, eps)}, eps)
+  C_0 irt |- ARRAY.FILL x : ({INS (NoEllipses, [RefT (Null (UseHT (Def C_0.TYPES[x]))), NumT I32T, t, NumT I32T]), OUTS (NoEllipses, eps)}, eps)
   -- if ArrayT (FieldT mut zt) = $array_type(C_0, x)
   -- if mut = Var
   -- if t = $unpacked_storage_type(zt)
 
 rule Instr_ok/array.init.data:
-  C_0 irt |- ARRAY.INIT_DATA x y : ({INS (NoEllipses, [RefT (Null (DefHT C_0.TYPES[x])), NumT I32T, NumT I32T, NumT I32T]), OUTS (NoEllipses, eps)}, eps)
+  C_0 irt |- ARRAY.INIT_DATA x y : ({INS (NoEllipses, [RefT (Null (UseHT (Def C_0.TYPES[x]))), NumT I32T, NumT I32T, NumT I32T]), OUTS (NoEllipses, eps)}, eps)
   -- if ArrayT (FieldT mut zt) = $array_type(C_0, x)
   -- if mut = Var
   -- if C_0.DATAS[y] = OK
@@ -578,7 +578,7 @@ rule Instr_ok/array.init.data:
   -- if $is_num_type(t) \/ $is_vec_type(t)
 
 rule Instr_ok/array.init.elem:
-  C_0 irt |- ARRAY.INIT_ELEM x y : ({INS (NoEllipses, [RefT (Null (DefHT C_0.TYPES[x])), NumT I32T, NumT I32T, NumT I32T]), OUTS (NoEllipses, eps)}, eps)
+  C_0 irt |- ARRAY.INIT_ELEM x y : ({INS (NoEllipses, [RefT (Null (UseHT (Def C_0.TYPES[x]))), NumT I32T, NumT I32T, NumT I32T]), OUTS (NoEllipses, eps)}, eps)
   -- if ArrayT (FieldT mut zt) = $array_type(C_0, x)
   -- if mut = Var
   -- if rt = C_0.ELEMS[y]
@@ -675,8 +675,8 @@ rule Instr_ok/vec.splat:
 rule Instr_ok/vec.extract:
   C_0 irt |- VEC.EXTRACT vexop : ({INS (NoEllipses, [t_1]), OUTS (NoEllipses, [t_2])}, eps)
   -- if t_1 = VecT $type_vecop<vextractop>(vexop)
-  -- if t_2 = NumT $type_vec_lane<vnextractop<extension>,vnextractop<extension>,vnextractop<void>,vnextractop<void>,vnextractop<void>,vnextractop<void> >(vexop)
-  -- if $($lane_extractop(vexop) < $num_lanes<vnextractop<extension>,vnextractop<extension>,vnextractop<void>,vnextractop<void>,vnextractop<void>,vnextractop<void> >(vexop))
+  -- if t_2 = NumT $type_vec_lane<vnextractop<sx>,vnextractop<sx>,vnextractop<void>,vnextractop<void>,vnextractop<void>,vnextractop<void> >(vexop)
+  -- if $($lane_extractop(vexop) < $num_lanes<vnextractop<sx>,vnextractop<sx>,vnextractop<void>,vnextractop<void>,vnextractop<void>,vnextractop<void> >(vexop))
 
 rule Instr_ok/vec.replace:
   C_0 irt |- VEC.REPLACE vrepop : ({INS (NoEllipses, [t_1, t_2]), OUTS (NoEllipses, [t_1])}, eps)

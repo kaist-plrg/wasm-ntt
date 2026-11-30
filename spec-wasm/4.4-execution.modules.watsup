@@ -24,7 +24,7 @@ relation Alloc_funcs: store moduleinst deftype* |- func* : store
 
 rule Alloc_funcs/cons:
   STO moduleinst dt* |- func_1 :: func* : STO_2
-  -- if x = func_1.FTYPE
+  -- if Func x _ _ = func_1
   -- if dtf = $deftype_at(dt*, x)
   -- if fi = { TYPE dtf, MODULE moduleinst, CODE (AstFunc func_1) }
   -- if STO_1 = STO[ .FUNCS = STO.FUNCS ++ [fi] ]
@@ -37,11 +37,11 @@ relation Alloc_globals: store moduleinst |- global* : store
   hint(input %0 %1 %2)
 
 rule Alloc_globals/cons:
-  STO moduleinst |- global_1 :: global* : STO_2
-  -- if gt = $inst_globaltype(moduleinst, global_1.GTYPE) ;; module-local type index 를 alloctypes 가 만든 runtime defined type 로 변환
+  STO moduleinst |- (Global gt_0 const) :: global* : STO_2
+  -- if gt = $inst_globaltype(moduleinst, gt_0) ;; module-local type index 를 alloctypes 가 만든 runtime defined type 로 변환
   -- if GlobalT mut t = gt
   ----
-  -- Eval_const: STO moduleinst |- global_1.GINIT : (STO_eval, v) ;; global initializer expression 를 실행해서 값을 얻음
+  -- Eval_const: STO moduleinst |- const : (STO_eval, v) ;; global initializer expression 를 실행해서 값을 얻음
   ----
   -- Val_ok: STO_eval |- v : tactual
   -- if $match_valtype(moduleinst.TYPES, tactual, t) ;; global initializer expression 를 실행한 값이 expected type 과 일치하는지 확인
@@ -58,10 +58,10 @@ relation Alloc_tables: store moduleinst |- table* : store
   hint(input %0 %1 %2)
 
 rule Alloc_tables/cons:
-  STO moduleinst |- table_1 :: table* : STO_2
-  -- if tt = $inst_tabletype(moduleinst, table_1.TTYPE)
+  STO moduleinst |- (Table tt_0 const) :: table* : STO_2
+  -- if tt = $inst_tabletype(moduleinst, tt_0)
   -- if TableT at lim rt = tt
-  -- Eval_const: STO moduleinst |- table_1.TINIT : (STO_eval, RefV r)
+  -- Eval_const: STO moduleinst |- const : (STO_eval, RefV r)
   -- Ref_ok: STO_eval |- r : rtactual
   -- if $match_reftype(moduleinst.TYPES, rtactual, rt)
   -- if n = $limits_min_nat(lim)
@@ -76,8 +76,8 @@ relation Alloc_mems: store moduleinst |- memory* : store
   hint(input %0 %1 %2)
 
 rule Alloc_mems/cons:
-  STO moduleinst |- memory_1 :: memory* : STO_2
-  -- if mt = $inst_memtype(moduleinst, memory_1.MTYPE)
+  STO moduleinst |- (Memory mt_0) :: memory* : STO_2
+  -- if mt = $inst_memtype(moduleinst, mt_0)
   -- if MemoryT at lim = mt
   -- if pages = $limits_min_nat(lim)
   -- if n = $(pages * $page_size)
@@ -93,8 +93,8 @@ relation Alloc_tags: store moduleinst deftype* |- tag* : store
 
 rule Alloc_tags/cons:
   STO moduleinst dt* |- tag_1 :: tag* : STO_2
-  -- if x = tag_1.TGTYPE
-  -- if jt = TagT ($deftype_at(dt*, x))
+  -- if Tag (TagT (Idx x)) = tag_1
+  -- if jt = TagT (Def ($deftype_at(dt*, x)))
   -- if hir = { TYPE jt }
   -- if STO_1 = STO[ .TAGS = STO.TAGS ++ [hir] ]
   -- Alloc_tags: STO_1 moduleinst dt* |- tag* : STO_2
@@ -106,9 +106,9 @@ relation Alloc_elems: store moduleinst |- elem* : store
   hint(input %0 %1 %2)
 
 rule Alloc_elems/cons:
-  STO moduleinst |- elem_1 :: elem* : STO_2
-  -- if et = $inst_reftype(moduleinst, elem_1.ETYPE)
-  -- Eval_consts: STO moduleinst |- elem_1.EINIT : (STO_eval, v*)
+  STO moduleinst |- (Elem rt_0 const* _) :: elem* : STO_2
+  -- if et = $inst_reftype(moduleinst, rt_0)
+  -- Eval_consts: STO moduleinst |- const* : (STO_eval, v*)
   -- if r* = $refs_of_values(v*)
   -- if eir = { TYPE et, REFS r* }
   -- if STO_1 = STO_eval[ .ELEMS = STO_eval.ELEMS ++ [eir] ]
@@ -121,8 +121,8 @@ relation Alloc_datas: store moduleinst |- data* : store
   hint(input %0 %1 %2)
 
 rule Alloc_datas/cons:
-  STO moduleinst |- data_1 :: data* : STO_2
-  -- if b* = $bytes_of_text(data_1.DINIT)
+  STO moduleinst |- (Data text _) :: data* : STO_2
+  -- if b* = $bytes_of_text(text)
   -- if dir = { BYTES b* }
   -- if STO_1 = STO[ .DATAS = STO.DATAS ++ [dir] ]
   -- Alloc_datas: STO_1 moduleinst |- data* : STO_2
@@ -131,15 +131,15 @@ rule Alloc_datas/nil:
   STO moduleinst |- eps : STO
 
 dec $allocexport(moduleinst, export) : exportinst
-def $allocexport(moduleinst, { NAME name, EDESC (FuncExport x) }) =
+def $allocexport(moduleinst, Export name (FuncX x)) =
   { NAME name, ADDR (FuncAddr moduleinst.FUNCS[x]) }
-def $allocexport(moduleinst, { NAME name, EDESC (GlobalExport x) }) =
+def $allocexport(moduleinst, Export name (GlobalX x)) =
   { NAME name, ADDR (GlobalAddr moduleinst.GLOBALS[x]) }
-def $allocexport(moduleinst, { NAME name, EDESC (TableExport x) }) =
+def $allocexport(moduleinst, Export name (TableX x)) =
   { NAME name, ADDR (TableAddr moduleinst.TABLES[x]) }
-def $allocexport(moduleinst, { NAME name, EDESC (MemExport x) }) =
+def $allocexport(moduleinst, Export name (MemoryX x)) =
   { NAME name, ADDR (MemAddr moduleinst.MEMS[x]) }
-def $allocexport(moduleinst, { NAME name, EDESC (TagExport x) }) =
+def $allocexport(moduleinst, Export name (TagX x)) =
   { NAME name, ADDR (TagAddr moduleinst.TAGS[x]) }
 
 dec $allocexports(moduleinst, export*) : exportinst*
@@ -181,16 +181,16 @@ def $initialize_moduleinst(STO_0, module, externaddr*) = moduleinst_0
 
 dec $import_externtype(moduleinst, import) : externtype
 
-def $import_externtype(moduleinst, { MODULENAME _, ITEMNAME _, IDESC (FuncImport x) }) =
-  ExtFunct ($deftype_at(moduleinst.TYPES, x))
-def $import_externtype(moduleinst, { MODULENAME _, ITEMNAME _, IDESC (GlobalImport gt) }) =
+def $import_externtype(moduleinst, Import _ _ (ExtFunct (Idx x))) =
+  ExtFunct (Def ($deftype_at(moduleinst.TYPES, x)))
+def $import_externtype(moduleinst, Import _ _ (ExtGlobalT gt)) =
   ExtGlobalT ($inst_globaltype(moduleinst, gt))
-def $import_externtype(moduleinst, { MODULENAME _, ITEMNAME _, IDESC (TableImport tt) }) =
+def $import_externtype(moduleinst, Import _ _ (ExtTableT tt)) =
   ExtTableT ($inst_tabletype(moduleinst, tt))
-def $import_externtype(moduleinst, { MODULENAME _, ITEMNAME _, IDESC (MemImport mt) }) =
+def $import_externtype(moduleinst, Import _ _ (ExtMemoryT mt)) =
   ExtMemoryT ($inst_memtype(moduleinst, mt))
-def $import_externtype(moduleinst, { MODULENAME _, ITEMNAME _, IDESC (TagImport x) }) =
-  ExtTagT (TagT ($deftype_at(moduleinst.TYPES, x)))
+def $import_externtype(moduleinst, Import _ _ (ExtTagT (TagT (Idx x)))) =
+  ExtTagT (TagT (Def ($deftype_at(moduleinst.TYPES, x))))
 
 relation Import_match_ok: store moduleinst |- externaddr import : OK
   hint(input %0 %1 %2 %3)
@@ -229,15 +229,15 @@ relation Run_start: store moduleinst |- start? : execoutcome
   hint(input %0 %1 %2)
 
 rule Run_elem/passive:
-  STO moduleinst i |- { ETYPE _, EINIT _, EMODE Passive } : ValuesO STO eps
+  STO moduleinst i |- Elem _ _ Passive : ValuesO STO eps
 
 rule Run_elem/declarative:
-  STO moduleinst i |- { ETYPE _, EINIT _, EMODE Declarative } : ValuesO STO' eps
+  STO moduleinst i |- Elem _ _ Declarative : ValuesO STO' eps
   -- if ea = moduleinst.ELEMS[i]
   -- if STO' = STO[ .ELEMS[ea].REFS = eps ]
 
 rule Run_elem/active:
-  STO moduleinst i |- { ETYPE _, EINIT _, EMODE (Active { INDEX x, OFFSET const }) } : ValuesO STO' eps
+  STO moduleinst i |- Elem _ _ (Active x const) : ValuesO STO' eps
   -- Eval_const: STO moduleinst |- const : (STO_eval, NumV num)
   -- if offset = $nat_of_num(num)
   -- if ea = moduleinst.ELEMS[i]
@@ -249,7 +249,7 @@ rule Run_elem/active:
   -- if STO' = STO_1[ .ELEMS[ea].REFS = eps ]
 
 rule Run_elem/active-oob:
-  STO moduleinst i |- { ETYPE _, EINIT _, EMODE (Active { INDEX x, OFFSET const }) } : TrapO STO_eval
+  STO moduleinst i |- Elem _ _ (Active x const) : TrapO STO_eval
   -- Eval_const: STO moduleinst |- const : (STO_eval, NumV num)
   -- if offset = $nat_of_num(num)
   -- if ea = moduleinst.ELEMS[i]
@@ -272,10 +272,10 @@ rule Run_elems_from/nil:
   STO moduleinst i |- eps : ValuesO STO eps
 
 rule Run_data/passive:
-  STO moduleinst i |- { DINIT _, DMODE Passive } : ValuesO STO eps
+  STO moduleinst i |- Data _ Passive : ValuesO STO eps
 
 rule Run_data/active:
-  STO moduleinst i |- { DINIT _, DMODE (Active { INDEX x, OFFSET const }) } : ValuesO STO' eps
+  STO moduleinst i |- Data _ (Active x const) : ValuesO STO' eps
   -- Eval_const: STO moduleinst |- const : (STO_eval, NumV num)
   -- if offset = $nat_of_num(num)
   -- if da = moduleinst.DATAS[i]
@@ -287,7 +287,7 @@ rule Run_data/active:
   -- if STO' = STO_1[ .DATAS[da].BYTES = eps ]
 
 rule Run_data/active-oob:
-  STO moduleinst i |- { DINIT _, DMODE (Active { INDEX x, OFFSET const }) } : TrapO STO_eval
+  STO moduleinst i |- Data _ (Active x const) : TrapO STO_eval
   -- Eval_const: STO moduleinst |- const : (STO_eval, NumV num)
   -- if offset = $nat_of_num(num)
   -- if da = moduleinst.DATAS[i]
@@ -313,7 +313,7 @@ rule Run_start/none:
   STO moduleinst |- eps : ValuesO STO eps
 
 rule Run_start/some:
-  STO moduleinst |- { SFUNC x } : eo
+  STO moduleinst |- Start x : eo
   -- if fa = moduleinst.FUNCS[x]
   -- Invoke: STO fa eps |- eo
 
