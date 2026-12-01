@@ -289,14 +289,13 @@ rule Module_ok:
   -- (Types_ok: C |- module.TYPES : C_0)
   -- (Imports_ok: C_0 |- module.IMPORTS : C_1)
   ----
-  -- (Funcs_ok: C_1 |- module.FUNCS : C_2)
-  -- (Tables_ok: C_2 |- module.TABLES : C_3)
+  -- (Tags_ok: C_1 |- module.TAGS : C_2)
+  -- (Funcs_ok: C_2 |- module.FUNCS : C_3)
   -- (Mems_ok: C_3 |- module.MEMS : C_4)
-  -- (Globals_ok: C_4 |- module.GLOBALS : C_5)
-  ----
-  -- (Tags_ok: C_5 |- module.TAGS : C_6)
-  -- (Elems_ok: C_6 |- module.ELEMS : C_7)
-  -- (Datas_ok: C_7 |- module.DATAS : C_8)
+  -- (Tables_ok: C_4 |- module.TABLES : C_5)
+  -- (Globals_ok: C_5 |- module.GLOBALS : C_6)
+  -- (Datas_ok: C_6 |- module.DATAS : C_7)
+  -- (Elems_ok: C_7 |- module.ELEMS : C_8)
   ----
   -- if func* = module.FUNCS
   -- (Funcbody_ok: C_8 |- func : OK)*

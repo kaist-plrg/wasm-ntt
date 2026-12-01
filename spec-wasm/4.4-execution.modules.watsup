@@ -338,13 +338,13 @@ rule Init_allocated:
   -- Imports_match_ok: STO_0 moduleinst_0 |- externaddr* module.IMPORTS : OK
   -- if xi* = $allocexports(moduleinst_0, module.EXPORTS)
   -- if moduleinst = moduleinst_0[ .EXPORTS = xi* ]
-  -- Alloc_funcs: STO_0 moduleinst moduleinst_0.TYPES |- module.FUNCS : STO_1
-  -- Alloc_globals: STO_1 moduleinst |- module.GLOBALS : STO_2
-  -- Alloc_tables: STO_2 moduleinst |- module.TABLES : STO_3
-  -- Alloc_mems: STO_3 moduleinst |- module.MEMS : STO_4
-  -- Alloc_tags: STO_4 moduleinst moduleinst_0.TYPES |- module.TAGS : STO_5
-  -- Alloc_elems: STO_5 moduleinst |- module.ELEMS : STO_6
-  -- Alloc_datas: STO_6 moduleinst |- module.DATAS : STO_7
+  -- Alloc_tags: STO_0 moduleinst moduleinst_0.TYPES |- module.TAGS : STO_1
+  -- Alloc_funcs: STO_1 moduleinst moduleinst_0.TYPES |- module.FUNCS : STO_2
+  -- Alloc_globals: STO_2 moduleinst |- module.GLOBALS : STO_3
+  -- Alloc_tables: STO_3 moduleinst |- module.TABLES : STO_4
+  -- Alloc_mems: STO_4 moduleinst |- module.MEMS : STO_5
+  -- Alloc_datas: STO_5 moduleinst |- module.DATAS : STO_6
+  -- Alloc_elems: STO_6 moduleinst |- module.ELEMS : STO_7
 
 rule Init_with_store_ok/elem-trap:
   STO_0 module externaddr* |- moduleinst : TrapO STO_trap
