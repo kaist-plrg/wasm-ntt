@@ -301,8 +301,7 @@ let host_func hostaddr =
   in
   case "funccode" [ Wrap.Term "HostFunc"; Wrap.NT hostfunc ]
 
-let null_ref heaptype =
-  case "refval" [ Wrap.Term "NullRef"; Wrap.NT (Construct.il_of_heap_type heaptype) ]
+let null_ref = case "refval" [ Wrap.Term "NullRef" ]
 
 let export_inst name addr =
   Wrap.wrap_struct_v "exportinst"
@@ -374,9 +373,9 @@ let globalinst globaltype value =
     ]
 
 let tableinst tabletype =
-  let Types.TableT (_, limits, (_, heaptype)) = tabletype in
+  let Types.TableT (_, limits, _) = tabletype in
   let size = Int64.to_int limits.min in
-  let refs = List.init size (fun _ -> null_ref heaptype) in
+  let refs = List.init size (fun _ -> null_ref) in
   Wrap.wrap_struct_v "tableinst"
     [
       (Wrap.wrap_atom "TYPE", Construct.il_of_table_type tabletype);
@@ -647,8 +646,7 @@ let value_of_literal (literal : Script.literal) =
   | Script.ValLit (WasmValue.Num num) -> runtime_num num
   | Script.ValLit (WasmValue.Vec vec) -> runtime_vec vec
   | Script.ValLit (WasmValue.Ref ref_) -> runtime_ref ref_
-  | Script.NullLit heaptype ->
-      case "value" [ Wrap.Term "RefV"; Wrap.NT (null_ref heaptype) ]
+  | Script.NullLit _ -> case "value" [ Wrap.Term "RefV"; Wrap.NT null_ref ]
 
 let value_list values = list_value "value" values
 

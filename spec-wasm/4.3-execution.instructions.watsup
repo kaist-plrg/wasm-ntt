@@ -344,8 +344,6 @@ def $fieldvals_of_refs(zt, eps) = eps
 def $fieldvals_of_refs(zt, r_1 :: r_t*) =
   $pack_field(zt, RefV r_1) :: $fieldvals_of_refs(zt, r_t*)
 
-def $ref_eq(NullRef ht_1, NullRef ht_2) = 1
-  -- if ht_1 =/= ht_2
 def $ref_eq(r, r) = 1
 def $ref_eq(r_1, r_2) = 0
   -- otherwise
@@ -429,7 +427,7 @@ rule Step_plain_instr/br-table-out:
   -- if $(i >= |l*|)
 
 rule Step_plain_instr/br-on-null-null:
-  STO fr ((RefV (NullRef ht)) :: v*) |- (BR_ON_NULL l) :
+  STO fr ((RefV NullRef) :: v*) |- (BR_ON_NULL l) :
     (STO, fr, v*, (Plain (BR l)) :: eps)
 
 rule Step_plain_instr/br-on-null-non-null:
@@ -438,7 +436,7 @@ rule Step_plain_instr/br-on-null-non-null:
   -- Ref_ok: STO |- r : NoNull ht
 
 rule Step_plain_instr/br-on-non-null-null:
-  STO fr ((RefV (NullRef ht)) :: v*) |- (BR_ON_NON_NULL l) :
+  STO fr ((RefV NullRef) :: v*) |- (BR_ON_NON_NULL l) :
     (STO, fr, v*, eps)
 
 rule Step_plain_instr/br-on-non-null-non-null:
@@ -486,7 +484,7 @@ rule Step_plain_instr/call:
   -- if fa = fr.MODULE.FUNCS[x]
 
 rule Step_plain_instr/call-ref-null:
-  STO fr ((RefV (NullRef ht)) :: v*) |- (CALL_REF x) :
+  STO fr ((RefV NullRef) :: v*) |- (CALL_REF x) :
     (STO, fr, v*, (Trapping) :: eps)
 
 rule Step_plain_instr/call-ref:
@@ -506,7 +504,7 @@ rule Step_plain_instr/call-indirect-null:
   -- if ta = fr.MODULE.TABLES[x]
   -- if i = $nat_of_num(num_i)
   -- if $(i < |STO.TABLES[ta].REFS|)
-  -- if NullRef ht = STO.TABLES[ta].REFS[i]
+  -- if NullRef = STO.TABLES[ta].REFS[i]
 
 rule Step_plain_instr/call-indirect-mismatch:
   STO fr ((NumV num_i) :: v*) |- (CALL_INDIRECT x y) :
@@ -534,7 +532,7 @@ rule Step_plain_instr/return-call:
   -- if fa = fr.MODULE.FUNCS[x]
 
 rule Step_plain_instr/return-call-ref-null:
-  STO fr ((RefV (NullRef ht)) :: v*) |- (RETURN_CALL_REF x) :
+  STO fr ((RefV NullRef) :: v*) |- (RETURN_CALL_REF x) :
     (STO, fr, v*, (Trapping) :: eps)
 
 rule Step_plain_instr/return-call-ref:
@@ -554,7 +552,7 @@ rule Step_plain_instr/return-call-indirect-null:
   -- if ta = fr.MODULE.TABLES[x]
   -- if i = $nat_of_num(num_i)
   -- if $(i < |STO.TABLES[ta].REFS|)
-  -- if NullRef ht = STO.TABLES[ta].REFS[i]
+  -- if NullRef = STO.TABLES[ta].REFS[i]
 
 rule Step_plain_instr/return-call-indirect-mismatch:
   STO fr ((NumV num_i) :: v*) |- (RETURN_CALL_INDIRECT x y) :
@@ -619,7 +617,7 @@ rule Step_plain_instr/throw:
   -- if v_rest* = $block_outer_stack(v*, n)
 
 rule Step_plain_instr/throw-ref-null:
-  STO fr ((RefV (NullRef ht)) :: v*) |- THROW_REF :
+  STO fr ((RefV NullRef) :: v*) |- THROW_REF :
     (STO, fr, v*, (Trapping) :: eps)
 
 rule Step_plain_instr/throw-ref:
@@ -984,8 +982,7 @@ rule Step_plain_instr/const:
 rule Step_plain_instr/vec:
   STO fr v* |- VEC.CONST vec : (STO, fr, (VecV vec) :: v*, eps)
 rule Step_plain_instr/ref-null:
-  STO fr v* |- REF.NULL ht : (STO, fr, (RefV (NullRef ht')) :: v*, eps)
-  -- if ht' = $inst_heaptype(fr.MODULE, ht)
+  STO fr v* |- REF.NULL ht : (STO, fr, (RefV NullRef) :: v*, eps)
 
 rule Step_plain_instr/ref-func:
   STO fr v* |- REF.FUNC x : (STO, fr, (RefV (FuncRef fr.MODULE.FUNCS[x])) :: v*, eps)
@@ -1000,11 +997,11 @@ rule Step_plain_instr/i31-get-STO:
   -- if n = $i31_get_s(ni)
 
 rule Step_plain_instr/i31-get-null:
-  STO fr ((RefV (NullRef ht)) :: v*) |- I31.GET sx :
+  STO fr ((RefV NullRef) :: v*) |- I31.GET sx :
     (STO, fr, v*, (Trapping) :: eps)
 
 rule Step_plain_instr/ref-is-null-true:
-  STO fr ((RefV (NullRef ht)) :: v*) |- REF.IS_NULL : (STO, fr, (NumV (I32 1)) :: v*, eps)
+  STO fr ((RefV NullRef) :: v*) |- REF.IS_NULL : (STO, fr, (NumV (I32 1)) :: v*, eps)
 rule Step_plain_instr/ref-is-null-false:
   STO fr ((RefV r) :: v*) |- REF.IS_NULL : (STO, fr, (NumV (I32 0)) :: v*, eps)
   -- Ref_ok: STO |- r : NoNull ht
@@ -1014,7 +1011,7 @@ rule Step_plain_instr/ref-as-non-null:
   -- Ref_ok: STO |- r : NoNull ht
 
 rule Step_plain_instr/ref-as-non-null-null:
-  STO fr ((RefV (NullRef ht)) :: v*) |- REF.AS_NON_NULL :
+  STO fr ((RefV NullRef) :: v*) |- REF.AS_NON_NULL :
     (STO, fr, v*, (Trapping) :: eps)
 
 rule Step_plain_instr/ref-eq:
@@ -1047,11 +1044,11 @@ rule Step_plain_instr/ref-cast-fail:
   -- if ~$match_reftype(fr.MODULE.TYPES, rtactual, rt_expect)
 
 rule Step_plain_instr/extern-internalize-null:
-  STO fr ((RefV (NullRef ht)) :: v*) |- EXTERN.CONVERT Internalize : (STO, fr, (RefV (NullRef NoneHT)) :: v*, eps)
+  STO fr ((RefV NullRef) :: v*) |- EXTERN.CONVERT Internalize : (STO, fr, (RefV NullRef) :: v*, eps)
 rule Step_plain_instr/extern-internalize:
   STO fr ((RefV (ExternRef r)) :: v*) |- EXTERN.CONVERT Internalize : (STO, fr, (RefV r) :: v*, eps)
 rule Step_plain_instr/extern-externalize-null:
-  STO fr ((RefV (NullRef ht)) :: v*) |- EXTERN.CONVERT Externalize : (STO, fr, (RefV (NullRef NoExternHT)) :: v*, eps)
+  STO fr ((RefV NullRef) :: v*) |- EXTERN.CONVERT Externalize : (STO, fr, (RefV NullRef) :: v*, eps)
 rule Step_plain_instr/extern-externalize:
   STO fr ((RefV r) :: v*) |- EXTERN.CONVERT Externalize : (STO, fr, (RefV (ExternRef r)) :: v*, eps)
   -- Ref_ok: STO |- r : NoNull ht
@@ -1510,7 +1507,7 @@ rule Step_plain_instr/struct-get-some:
   -- if v_1 = $unpack_field_ext(fv, sx)
 
 rule Step_plain_instr/struct-get-some-null:
-  STO fr ((RefV (NullRef ht)) :: v*) |- STRUCT.GET x y sx :
+  STO fr ((RefV NullRef) :: v*) |- STRUCT.GET x y sx :
     (STO, fr, v*, (Trapping) :: eps)
 
 rule Step_plain_instr/struct-get-none:
@@ -1519,7 +1516,7 @@ rule Step_plain_instr/struct-get-none:
   -- if v_1 = $unpack_field(fv)
 
 rule Step_plain_instr/struct-get-none-null:
-  STO fr ((RefV (NullRef ht)) :: v*) |- STRUCT.GET x y eps :
+  STO fr ((RefV NullRef) :: v*) |- STRUCT.GET x y eps :
     (STO, fr, v*, (Trapping) :: eps)
 
 rule Step_plain_instr/struct-set:
@@ -1530,7 +1527,7 @@ rule Step_plain_instr/struct-set:
   -- if STO' = STO[ .STRUCTS[a].FIELDS[y] = fv ]
 
 rule Step_plain_instr/struct-set-null:
-  STO fr (v_1 :: (RefV (NullRef ht)) :: v*) |- STRUCT.SET x y :
+  STO fr (v_1 :: (RefV NullRef) :: v*) |- STRUCT.SET x y :
     (STO, fr, v*, (Trapping) :: eps)
 
 rule Step_plain_instr/array-new-explicit:
@@ -1620,7 +1617,7 @@ rule Step_plain_instr/array-get-some-oob:
   -- if $(i >= |STO.ARRAYS[a].FIELDS|)
 
 rule Step_plain_instr/array-get-some-null:
-  STO fr ((NumV (I32 i)) :: (RefV (NullRef ht)) :: v*) |-
+  STO fr ((NumV (I32 i)) :: (RefV NullRef) :: v*) |-
     ARRAY.GET x sx : (STO, fr, v*, (Trapping) :: eps)
 
 rule Step_plain_instr/array-get-none:
@@ -1635,7 +1632,7 @@ rule Step_plain_instr/array-get-none-oob:
   -- if $(i >= |STO.ARRAYS[a].FIELDS|)
 
 rule Step_plain_instr/array-get-none-null:
-  STO fr ((NumV (I32 i)) :: (RefV (NullRef ht)) :: v*) |-
+  STO fr ((NumV (I32 i)) :: (RefV NullRef) :: v*) |-
     ARRAY.GET x eps : (STO, fr, v*, (Trapping) :: eps)
 
 rule Step_plain_instr/array-set:
@@ -1651,7 +1648,7 @@ rule Step_plain_instr/array-set-oob:
   -- if $(i >= |STO.ARRAYS[a].FIELDS|)
 
 rule Step_plain_instr/array-set-null:
-  STO fr (v_1 :: (NumV (I32 i)) :: (RefV (NullRef ht)) :: v*) |-
+  STO fr (v_1 :: (NumV (I32 i)) :: (RefV NullRef) :: v*) |-
     ARRAY.SET x : (STO, fr, v*, (Trapping) :: eps)
 
 rule Step_plain_instr/array-len:
@@ -1659,7 +1656,7 @@ rule Step_plain_instr/array-len:
   -- if n = |STO.ARRAYS[a].FIELDS|
 
 rule Step_plain_instr/array-len-null:
-  STO fr ((RefV (NullRef ht)) :: v*) |- ARRAY.LEN :
+  STO fr ((RefV NullRef) :: v*) |- ARRAY.LEN :
     (STO, fr, v*, (Trapping) :: eps)
 
 rule Step_plain_instr/array-copy:
@@ -1684,14 +1681,14 @@ rule Step_plain_instr/array-copy-oob:
 
 rule Step_plain_instr/array-copy-src-null:
   STO fr
-    ((NumV num_n) :: (NumV num_s) :: (RefV (NullRef ht)) ::
+    ((NumV num_n) :: (NumV num_s) :: (RefV NullRef) ::
       (NumV num_d) :: (RefV r) :: v*) |-
     ARRAY.COPY x y : (STO, fr, v*, (Trapping) :: eps)
 
 rule Step_plain_instr/array-copy-dst-null:
   STO fr
     ((NumV num_n) :: (NumV num_s) :: (RefV r) ::
-      (NumV num_d) :: (RefV (NullRef ht)) :: v*) |-
+      (NumV num_d) :: (RefV NullRef) :: v*) |-
     ARRAY.COPY x y : (STO, fr, v*, (Trapping) :: eps)
 
 rule Step_plain_instr/array-fill:
@@ -1715,7 +1712,7 @@ rule Step_plain_instr/array-fill-oob:
 rule Step_plain_instr/array-fill-null:
   STO fr
     ((NumV num_n) :: v_1 :: (NumV num_i) ::
-      (RefV (NullRef ht)) :: v*) |-
+      (RefV NullRef) :: v*) |-
     ARRAY.FILL x : (STO, fr, v*, (Trapping) :: eps)
 
 rule Step_plain_instr/array-init-data:
@@ -1749,7 +1746,7 @@ rule Step_plain_instr/array-init-data-oob:
 rule Step_plain_instr/array-init-data-null:
   STO fr
     ((NumV num_n) :: (NumV num_s) :: (NumV num_i) ::
-      (RefV (NullRef ht)) :: v*) |-
+      (RefV NullRef) :: v*) |-
     ARRAY.INIT_DATA x y : (STO, fr, v*, (Trapping) :: eps)
 
 rule Step_plain_instr/array-init-elem:
@@ -1779,7 +1776,7 @@ rule Step_plain_instr/array-init-elem-oob:
 rule Step_plain_instr/array-init-elem-null:
   STO fr
     ((NumV num_n) :: (NumV num_s) :: (NumV num_i) ::
-      (RefV (NullRef ht)) :: v*) |-
+      (RefV NullRef) :: v*) |-
     ARRAY.INIT_ELEM x y : (STO, fr, v*, (Trapping) :: eps)
 
 rule Step_plain_instr/load-num-generic:

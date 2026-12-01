@@ -29,7 +29,7 @@ syntax externaddr =
 ;; Runtime values
 
 syntax refval =
-  | NullRef heaptype
+  | NullRef
   | FuncRef funcaddr
   | ExternRef refval
   | I31Ref nat

@@ -10,7 +10,7 @@ def $default_value(NumT I64T) = NumV (I64 0)
 def $default_value(NumT F32T) = NumV (F32 (POS (SUBNORM 0)))
 def $default_value(NumT F64T) = NumV (F64 (POS (SUBNORM 0)))
 def $default_value(VecT V128T) = VecV (V128 0)
-def $default_value(RefT (Null ht)) = RefV (NullRef ht)
+def $default_value(RefT (Null _)) = RefV NullRef
 def $default_value(RefT (NoNull _)) = eps
 def $default_value(BotT) = eps
 
@@ -59,7 +59,7 @@ rule Vec_ok/v128:
   STO |- V128 _ : V128T
 
 rule Ref_ok/null:
-  STO |- NullRef ht : Null $bot_of_heap_type(ht)
+  STO |- NullRef : Null BotHT
 
 rule Ref_ok/func:
   STO |- FuncRef a : NoNull (UseHT (Def STO.FUNCS[a].TYPE))
