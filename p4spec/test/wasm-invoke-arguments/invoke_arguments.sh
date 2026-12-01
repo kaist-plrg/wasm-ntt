@@ -42,7 +42,8 @@ for mode in il sl; do
     require_line "$output" "Failed (runtime error): wrong number of arguments"
   done
 
-  for file in number-type.wast reference-type.wast null-to-non-null.wast; do
+  for file in number-type.wast reference-type.wast null-to-non-null.wast \
+    null-supertype.wast; do
     output="$output_root/$mode-${file%.wast}.out"
     run_script "$mode" "$file" "$output"
     require_line "$output" "Failed (runtime error): wrong type of argument"

@@ -562,8 +562,7 @@ let funcaddr_of_export at module_inst name =
 let type_of_literal (literal : Script.literal) =
   match literal.it with
   | Script.ValLit value -> WasmValue.type_of_value value
-  | Script.NullLit heaptype ->
-      Types.RefT (Types.Null, WasmMatch.bot_of_heaptype [] heaptype)
+  | Script.NullLit heaptype -> Types.RefT (Types.Null, heaptype)
 
 (* The reference interpreter checks the arguments of a script invoke against
    the function type before calling it and reports a mismatch as a script
@@ -872,13 +871,13 @@ let instantiate ?eval_relation runtime state var_opt module_entry =
 
 let expect_uninstantiable ?eval_relation runtime state module_entry =
   match eval_init ?eval_relation runtime state module_entry with
-  | Ok (InitExecuted { outcome = Trapped store; _ }) -> { state with store }
+  | Ok (InitExecuted { outcome = Trapped store; _ })
+  | Ok (InitExecuted { outcome = Thrown { store; _ }; _ }) ->
+      { state with store }
   | Error (UnknownImport _) ->
-      error no_region "expected instantiation trap, got link error"
+      error no_region "expected instantiation error, got link error"
   | Ok (InitExecuted { outcome = Returned _; _ }) ->
-      error no_region "expected instantiation trap, got return"
-  | Ok (InitExecuted { outcome = Thrown _; _ }) ->
-      error no_region "expected instantiation trap, got exception"
+      error no_region "expected instantiation error, got return"
 
 let run_action ?eval_relation runtime state (act : Script.action) =
   let eval_relation = select_relation_evaluator runtime eval_relation in

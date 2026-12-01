@@ -8,6 +8,7 @@
   number-type.wast
   reference-type.wast
   null-to-non-null.wast
+  null-supertype.wast
   trap-assertion.wast
   (source_tree ../../../spec-wasm))
  (action
