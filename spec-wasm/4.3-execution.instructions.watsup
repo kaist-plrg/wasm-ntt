@@ -827,9 +827,59 @@ rule Step_plain_instr/memory-grow-i64:
   -- if pages = $(|STO.MEMS[ma].BYTES| / $page_size)
   -- if nsize = $nat_of_num(I64 i64)
   -- if newsize = $(pages + nsize)
+  -- if $(newsize <= 18446744073709551615)
+  -- if $(newsize <= 281474976710656)
+  -- if $(newsize <= 140737488355327)
+  -- if $(newsize * $page_size <= 4611686018427387903)
   -- if nbytes = $(nsize * $page_size)
   -- if STO_1 = STO[ .MEMS[ma].BYTES = STO.MEMS[ma].BYTES ++ $zero_bytes(nbytes) ]
   -- if STO' = STO_1[ .MEMS[ma].TYPE = MemoryT I64AT { MIN newsize, MAX eps } ]
+
+rule Step_plain_instr/memory-grow-i64-overflow-fail:
+  STO fr ((NumV (I64 i64)) :: v*) |- MEMORY.GROW x : (STO, fr, (NumV (I64 fail64)) :: v*, eps)
+  -- if ma = fr.MODULE.MEMS[x]
+  -- if MemoryT I64AT { MIN u64, MAX eps } = STO.MEMS[ma].TYPE
+  -- if pages = $(|STO.MEMS[ma].BYTES| / $page_size)
+  -- if nsize = $nat_of_num(I64 i64)
+  -- if newsize = $(pages + nsize)
+  -- if $(newsize > 18446744073709551615)
+  -- if fail64 = 18446744073709551615
+
+rule Step_plain_instr/memory-grow-i64-size-fail:
+  STO fr ((NumV (I64 i64)) :: v*) |- MEMORY.GROW x : (STO, fr, (NumV (I64 fail64)) :: v*, eps)
+  -- if ma = fr.MODULE.MEMS[x]
+  -- if MemoryT I64AT { MIN u64, MAX eps } = STO.MEMS[ma].TYPE
+  -- if pages = $(|STO.MEMS[ma].BYTES| / $page_size)
+  -- if nsize = $nat_of_num(I64 i64)
+  -- if newsize = $(pages + nsize)
+  -- if $(newsize <= 18446744073709551615)
+  -- if $(newsize > 281474976710656)
+  -- if fail64 = 18446744073709551615
+
+rule Step_plain_instr/memory-grow-i64-create-fail:
+  STO fr ((NumV (I64 i64)) :: v*) |- MEMORY.GROW x : (STO, fr, (NumV (I64 fail64)) :: v*, eps)
+  -- if ma = fr.MODULE.MEMS[x]
+  -- if MemoryT I64AT { MIN u64, MAX eps } = STO.MEMS[ma].TYPE
+  -- if pages = $(|STO.MEMS[ma].BYTES| / $page_size)
+  -- if nsize = $nat_of_num(I64 i64)
+  -- if newsize = $(pages + nsize)
+  -- if $(newsize <= 18446744073709551615)
+  -- if $(newsize <= 281474976710656)
+  -- if $(newsize > 140737488355327)
+  -- if fail64 = 18446744073709551615
+
+rule Step_plain_instr/memory-grow-i64-array-fail:
+  STO fr ((NumV (I64 i64)) :: v*) |- MEMORY.GROW x : (STO, fr, (NumV (I64 fail64)) :: v*, eps)
+  -- if ma = fr.MODULE.MEMS[x]
+  -- if MemoryT I64AT { MIN u64, MAX eps } = STO.MEMS[ma].TYPE
+  -- if pages = $(|STO.MEMS[ma].BYTES| / $page_size)
+  -- if nsize = $nat_of_num(I64 i64)
+  -- if newsize = $(pages + nsize)
+  -- if $(newsize <= 18446744073709551615)
+  -- if $(newsize <= 281474976710656)
+  -- if $(newsize <= 140737488355327)
+  -- if $(newsize * $page_size > 4611686018427387903)
+  -- if fail64 = 18446744073709551615
 
 rule Step_plain_instr/memory-grow-i64-bounded:
   STO fr ((NumV (I64 i64)) :: v*) |- MEMORY.GROW x : (STO', fr, (NumV (I64 pages)) :: v*, eps)
@@ -839,10 +889,37 @@ rule Step_plain_instr/memory-grow-i64-bounded:
   -- if pages = $(|STO.MEMS[ma].BYTES| / $page_size)
   -- if nsize = $nat_of_num(I64 i64)
   -- if newsize = $(pages + nsize)
+  -- if $(newsize <= 18446744073709551615)
+  -- if $(newsize <= 281474976710656)
   -- if $(newsize <= max)
+  -- if $(newsize <= 140737488355327)
+  -- if $(newsize * $page_size <= 4611686018427387903)
   -- if nbytes = $(nsize * $page_size)
   -- if STO_1 = STO[ .MEMS[ma].BYTES = STO.MEMS[ma].BYTES ++ $zero_bytes(nbytes) ]
   -- if STO' = STO_1[ .MEMS[ma].TYPE = MemoryT I64AT { MIN newsize, MAX u64_1 } ]
+
+rule Step_plain_instr/memory-grow-i64-bounded-overflow-fail:
+  STO fr ((NumV (I64 i64)) :: v*) |- MEMORY.GROW x : (STO, fr, (NumV (I64 fail64)) :: v*, eps)
+  -- if ma = fr.MODULE.MEMS[x]
+  -- if MemoryT I64AT { MIN u64, MAX u64_1 } = STO.MEMS[ma].TYPE
+  -- if max = $(u64_1)
+  -- if pages = $(|STO.MEMS[ma].BYTES| / $page_size)
+  -- if nsize = $nat_of_num(I64 i64)
+  -- if newsize = $(pages + nsize)
+  -- if $(newsize > 18446744073709551615)
+  -- if fail64 = 18446744073709551615
+
+rule Step_plain_instr/memory-grow-i64-bounded-size-fail:
+  STO fr ((NumV (I64 i64)) :: v*) |- MEMORY.GROW x : (STO, fr, (NumV (I64 fail64)) :: v*, eps)
+  -- if ma = fr.MODULE.MEMS[x]
+  -- if MemoryT I64AT { MIN u64, MAX u64_1 } = STO.MEMS[ma].TYPE
+  -- if max = $(u64_1)
+  -- if pages = $(|STO.MEMS[ma].BYTES| / $page_size)
+  -- if nsize = $nat_of_num(I64 i64)
+  -- if newsize = $(pages + nsize)
+  -- if $(newsize <= 18446744073709551615)
+  -- if $(newsize > 281474976710656)
+  -- if fail64 = 18446744073709551615
 
 rule Step_plain_instr/memory-grow-i64-bounded-fail:
   STO fr ((NumV (I64 i64)) :: v*) |- MEMORY.GROW x : (STO, fr, (NumV (I64 fail64)) :: v*, eps)
@@ -852,7 +929,38 @@ rule Step_plain_instr/memory-grow-i64-bounded-fail:
   -- if pages = $(|STO.MEMS[ma].BYTES| / $page_size)
   -- if nsize = $nat_of_num(I64 i64)
   -- if newsize = $(pages + nsize)
+  -- if $(newsize <= 18446744073709551615)
+  -- if $(newsize <= 281474976710656)
   -- if $(newsize > max)
+  -- if fail64 = 18446744073709551615
+
+rule Step_plain_instr/memory-grow-i64-bounded-create-fail:
+  STO fr ((NumV (I64 i64)) :: v*) |- MEMORY.GROW x : (STO, fr, (NumV (I64 fail64)) :: v*, eps)
+  -- if ma = fr.MODULE.MEMS[x]
+  -- if MemoryT I64AT { MIN u64, MAX u64_1 } = STO.MEMS[ma].TYPE
+  -- if max = $(u64_1)
+  -- if pages = $(|STO.MEMS[ma].BYTES| / $page_size)
+  -- if nsize = $nat_of_num(I64 i64)
+  -- if newsize = $(pages + nsize)
+  -- if $(newsize <= 18446744073709551615)
+  -- if $(newsize <= 281474976710656)
+  -- if $(newsize <= max)
+  -- if $(newsize > 140737488355327)
+  -- if fail64 = 18446744073709551615
+
+rule Step_plain_instr/memory-grow-i64-bounded-array-fail:
+  STO fr ((NumV (I64 i64)) :: v*) |- MEMORY.GROW x : (STO, fr, (NumV (I64 fail64)) :: v*, eps)
+  -- if ma = fr.MODULE.MEMS[x]
+  -- if MemoryT I64AT { MIN u64, MAX u64_1 } = STO.MEMS[ma].TYPE
+  -- if max = $(u64_1)
+  -- if pages = $(|STO.MEMS[ma].BYTES| / $page_size)
+  -- if nsize = $nat_of_num(I64 i64)
+  -- if newsize = $(pages + nsize)
+  -- if $(newsize <= 18446744073709551615)
+  -- if $(newsize <= 281474976710656)
+  -- if $(newsize <= max)
+  -- if $(newsize <= 140737488355327)
+  -- if $(newsize * $page_size > 4611686018427387903)
   -- if fail64 = 18446744073709551615
 
 ;; 4.6. Instructions (pg. 122)
@@ -1052,8 +1160,44 @@ rule Step_plain_instr/table-grow-i64-unbounded:
   -- if old = |STO.TABLES[ta].REFS|
   -- if nsize = $nat_of_num(I64 i64)
   -- if newsize = $(old + nsize)
+  -- if $(newsize <= 18446744073709551615)
+  -- if $(newsize <= 9223372036854775807)
+  -- if $(newsize <= 4611686018427387903)
   -- if STO_1 = STO[ .TABLES[ta].REFS = STO.TABLES[ta].REFS ++ $make_<refval>(r, nsize) ]
   -- if STO' = STO_1[ .TABLES[ta].TYPE = TableT I64AT { MIN newsize, MAX eps } rt ]
+
+rule Step_plain_instr/table-grow-i64-unbounded-overflow-fail:
+  STO fr ((NumV (I64 i64)) :: (RefV r) :: v*) |- TABLE.GROW x : (STO, fr, (NumV (I64 fail64)) :: v*, eps)
+  -- if ta = fr.MODULE.TABLES[x]
+  -- if TableT I64AT { MIN u64, MAX eps } rt = STO.TABLES[ta].TYPE
+  -- if old = |STO.TABLES[ta].REFS|
+  -- if nsize = $nat_of_num(I64 i64)
+  -- if newsize = $(old + nsize)
+  -- if $(newsize > 18446744073709551615)
+  -- if fail64 = 18446744073709551615
+
+rule Step_plain_instr/table-grow-i64-unbounded-create-fail:
+  STO fr ((NumV (I64 i64)) :: (RefV r) :: v*) |- TABLE.GROW x : (STO, fr, (NumV (I64 fail64)) :: v*, eps)
+  -- if ta = fr.MODULE.TABLES[x]
+  -- if TableT I64AT { MIN u64, MAX eps } rt = STO.TABLES[ta].TYPE
+  -- if old = |STO.TABLES[ta].REFS|
+  -- if nsize = $nat_of_num(I64 i64)
+  -- if newsize = $(old + nsize)
+  -- if $(newsize <= 18446744073709551615)
+  -- if $(newsize > 9223372036854775807)
+  -- if fail64 = 18446744073709551615
+
+rule Step_plain_instr/table-grow-i64-unbounded-array-fail:
+  STO fr ((NumV (I64 i64)) :: (RefV r) :: v*) |- TABLE.GROW x : (STO, fr, (NumV (I64 fail64)) :: v*, eps)
+  -- if ta = fr.MODULE.TABLES[x]
+  -- if TableT I64AT { MIN u64, MAX eps } rt = STO.TABLES[ta].TYPE
+  -- if old = |STO.TABLES[ta].REFS|
+  -- if nsize = $nat_of_num(I64 i64)
+  -- if newsize = $(old + nsize)
+  -- if $(newsize <= 18446744073709551615)
+  -- if $(newsize <= 9223372036854775807)
+  -- if $(newsize > 4611686018427387903)
+  -- if fail64 = 18446744073709551615
 
 rule Step_plain_instr/table-grow-i64-bounded:
   STO fr ((NumV (I64 i64)) :: (RefV r) :: v*) |- TABLE.GROW x : (STO', fr, (NumV (I64 old)) :: v*, eps)
@@ -1063,9 +1207,23 @@ rule Step_plain_instr/table-grow-i64-bounded:
   -- if max = $(u64_1)
   -- if nsize = $nat_of_num(I64 i64)
   -- if newsize = $(old + nsize)
+  -- if $(newsize <= 18446744073709551615)
   -- if $(newsize <= max)
+  -- if $(newsize <= 9223372036854775807)
+  -- if $(newsize <= 4611686018427387903)
   -- if STO_1 = STO[ .TABLES[ta].REFS = STO.TABLES[ta].REFS ++ $make_<refval>(r, nsize) ]
   -- if STO' = STO_1[ .TABLES[ta].TYPE = TableT I64AT { MIN newsize, MAX u64_1 } rt ]
+
+rule Step_plain_instr/table-grow-i64-bounded-overflow-fail:
+  STO fr ((NumV (I64 i64)) :: (RefV r) :: v*) |- TABLE.GROW x : (STO, fr, (NumV (I64 fail64)) :: v*, eps)
+  -- if ta = fr.MODULE.TABLES[x]
+  -- if TableT I64AT { MIN u64, MAX u64_1 } rt = STO.TABLES[ta].TYPE
+  -- if old = |STO.TABLES[ta].REFS|
+  -- if max = $(u64_1)
+  -- if nsize = $nat_of_num(I64 i64)
+  -- if newsize = $(old + nsize)
+  -- if $(newsize > 18446744073709551615)
+  -- if fail64 = 18446744073709551615
 
 rule Step_plain_instr/table-grow-i64-fail:
   STO fr ((NumV (I64 i64)) :: (RefV r) :: v*) |- TABLE.GROW x : (STO, fr, (NumV (I64 fail64)) :: v*, eps)
@@ -1075,7 +1233,35 @@ rule Step_plain_instr/table-grow-i64-fail:
   -- if max = $(u64_1)
   -- if nsize = $nat_of_num(I64 i64)
   -- if newsize = $(old + nsize)
+  -- if $(newsize <= 18446744073709551615)
   -- if $(newsize > max)
+  -- if fail64 = 18446744073709551615
+
+rule Step_plain_instr/table-grow-i64-bounded-create-fail:
+  STO fr ((NumV (I64 i64)) :: (RefV r) :: v*) |- TABLE.GROW x : (STO, fr, (NumV (I64 fail64)) :: v*, eps)
+  -- if ta = fr.MODULE.TABLES[x]
+  -- if TableT I64AT { MIN u64, MAX u64_1 } rt = STO.TABLES[ta].TYPE
+  -- if old = |STO.TABLES[ta].REFS|
+  -- if max = $(u64_1)
+  -- if nsize = $nat_of_num(I64 i64)
+  -- if newsize = $(old + nsize)
+  -- if $(newsize <= 18446744073709551615)
+  -- if $(newsize <= max)
+  -- if $(newsize > 9223372036854775807)
+  -- if fail64 = 18446744073709551615
+
+rule Step_plain_instr/table-grow-i64-bounded-array-fail:
+  STO fr ((NumV (I64 i64)) :: (RefV r) :: v*) |- TABLE.GROW x : (STO, fr, (NumV (I64 fail64)) :: v*, eps)
+  -- if ta = fr.MODULE.TABLES[x]
+  -- if TableT I64AT { MIN u64, MAX u64_1 } rt = STO.TABLES[ta].TYPE
+  -- if old = |STO.TABLES[ta].REFS|
+  -- if max = $(u64_1)
+  -- if nsize = $nat_of_num(I64 i64)
+  -- if newsize = $(old + nsize)
+  -- if $(newsize <= 18446744073709551615)
+  -- if $(newsize <= max)
+  -- if $(newsize <= 9223372036854775807)
+  -- if $(newsize > 4611686018427387903)
   -- if fail64 = 18446744073709551615
 
 rule Step_plain_instr/table-fill:
