@@ -53,25 +53,20 @@ let shl (add : value -> unit) (at : region) (targs : targ list)
 
 (* builtin dec $lsl_(int, int) : int *)
 
-(* Logical shift left, used by the Wasm spec for the memarg alignment check
-   "1 <= 2^align <= int_3", where int_3 is $pack_size / $num_size / $vec_size
-   and is therefore at most 16.  The negative test generator happily mutates the
-   align field to 65536 or 2^31-1, so the exponent must never be materialised
-   verbatim.  Above [lsl_exp_limit] the result is saturated instead: any value
-   that large compares the same way against every int_3 the spec can produce.
+(* Logical shift left, used by the Wasm spec for the memarg alignment check.
+   The reference interpreter computes [1 lsl memop.align] on a native int
+   (check_memop in valid/valid.ml), so this is OCaml's [lsl] on native ints,
+   including what it gives when the shift count is the word size or more.
+   The negative test generator mutates the align field to such values.
 
    Do NOT raise here.  eval_if_instr evaluates the condition before calling
    Hook.on_instr_dangling, so an exception would skip the coverage hook and the
    dangling target would be recorded as neither hit nor miss. *)
 
-let lsl_exp_limit : int = 4096
-
 let lsl_' (v : Bigint.t) (o : Bigint.t) : Bigint.t =
-  if Bigint.(o <= zero) then v
-  else
-    match Bigint.to_int o with
-    | Some n when n <= lsl_exp_limit -> Bigint.shift_left v n
-    | _ -> Bigint.shift_left v lsl_exp_limit
+  match (Bigint.to_int v, Bigint.to_int o) with
+  | Some v, Some o -> Bigint.of_int (v lsl o)
+  | _ -> Bigint.zero
 
 let lsl_ (add : value -> unit) (at : region) (targs : targ list)
     (values_input : value list) : value =
