@@ -45,9 +45,13 @@ def $match_heaptype(dt*, ht, AnyHT) = true
 def $match_heaptype(dt*, ht, EqHT) = true
   -- if ht = I31HT \/ ht = StructHT \/ ht = ArrayHT
 def $match_heaptype(dt*, NoneHT, ht) = $match_heaptype(dt*, ht, AnyHT)
+  -- if ht =/= BotHT
 def $match_heaptype(dt*, NoFuncHT, ht) = $match_heaptype(dt*, ht, FuncHT)
+  -- if ht =/= BotHT
 def $match_heaptype(dt*, NoExnHT, ht) = $match_heaptype(dt*, ht, ExnHT)
+  -- if ht =/= BotHT
 def $match_heaptype(dt*, NoExternHT, ht) = $match_heaptype(dt*, ht, ExternHT)
+  -- if ht =/= BotHT
 def $match_heaptype(dt*, UseHT (Idx x), ht) = $match_heaptype(dt*, UseHT (Def dt*[x]), ht)
 def $match_heaptype(dt*, UseHT (Def dt_1), UseHT (Idx x)) = $match_heaptype(dt*, UseHT (Def dt_1), UseHT (Def dt*[x]))
 def $match_heaptype(dt*, UseHT (Def dt_1), UseHT (Def dt_2)) = $match_deftype(dt*, dt_1, dt_2)
