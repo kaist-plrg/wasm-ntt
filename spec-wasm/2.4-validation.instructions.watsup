@@ -50,122 +50,122 @@ rule Vecbinop_ok/else:
   |- vbop : OK
   -- if ~$check_vbop_shuffle(vbop)
 
-relation Loadop_ok: context |- loadop_ : numtype  hint(input %0 %1)
+relation Loadop_ok: context memidx |- loadop_ : numtype  hint(input %0 %1 %2)
 rule Loadop_ok/some-i32at:
-  C_0 |- { TYPE nt, ALIGN u32, OFFSET u64, PACK (packsize, sx) } : nt
+  C_0 x |- { TYPE nt, ALIGN u32, OFFSET u64, PACK (packsize, sx) } : nt
   -- Pack_ok: $num_size(nt) |- packsize : OK
   -- if int_3 = $packed_size(packsize)
   -- if $($lsl_(1, u32) >= 1) /\ $($lsl_(1, u32) <= int_3)
-  -- if MemoryT I32AT lim = C_0.MEMS[0]
+  -- if MemoryT I32AT lim = C_0.MEMS[x]
   -- if $(u64 < 4294967296)
 
 rule Loadop_ok/some-i64at:
-  C_0 |- { TYPE nt, ALIGN u32, OFFSET u64, PACK (packsize, sx) } : nt
+  C_0 x |- { TYPE nt, ALIGN u32, OFFSET u64, PACK (packsize, sx) } : nt
   -- Pack_ok: $num_size(nt) |- packsize : OK
   -- if int_3 = $packed_size(packsize)
   -- if $($lsl_(1, u32) >= 1) /\ $($lsl_(1, u32) <= int_3)
-  -- if MemoryT I64AT lim = C_0.MEMS[0]
+  -- if MemoryT I64AT lim = C_0.MEMS[x]
 
 rule Loadop_ok/none-i32at:
-  C_0 |- { TYPE nt, ALIGN u32, OFFSET u64, PACK eps } : nt
+  C_0 x |- { TYPE nt, ALIGN u32, OFFSET u64, PACK eps } : nt
   -- if int_3 = $num_size(nt)
   -- if $($lsl_(1, u32) >= 1) /\ $($lsl_(1, u32) <= int_3)
-  -- if MemoryT I32AT lim = C_0.MEMS[0]
+  -- if MemoryT I32AT lim = C_0.MEMS[x]
   -- if $(u64 < 4294967296)
 
 rule Loadop_ok/none-i64at:
-  C_0 |- { TYPE nt, ALIGN u32, OFFSET u64, PACK eps } : nt
+  C_0 x |- { TYPE nt, ALIGN u32, OFFSET u64, PACK eps } : nt
   -- if int_3 = $num_size(nt)
   -- if $($lsl_(1, u32) >= 1) /\ $($lsl_(1, u32) <= int_3)
-  -- if MemoryT I64AT lim = C_0.MEMS[0]
+  -- if MemoryT I64AT lim = C_0.MEMS[x]
 
-relation Storeop_ok: context |- storeop_ : numtype  hint(input %0 %1)
+relation Storeop_ok: context memidx |- storeop_ : numtype  hint(input %0 %1 %2)
 rule Storeop_ok/some-i32at:
-  C_0 |- { TYPE nt, ALIGN u32, OFFSET u64, PACK packsize } : nt
+  C_0 x |- { TYPE nt, ALIGN u32, OFFSET u64, PACK packsize } : nt
   -- Pack_ok: $num_size(nt) |- packsize : OK
   -- if int_3 = $packed_size(packsize)
   -- if $($lsl_(1, u32) >= 1) /\ $($lsl_(1, u32) <= int_3)
-  -- if MemoryT I32AT lim = C_0.MEMS[0]
+  -- if MemoryT I32AT lim = C_0.MEMS[x]
   -- if $(u64 < 4294967296)
 
 rule Storeop_ok/some-i64at:
-  C_0 |- { TYPE nt, ALIGN u32, OFFSET u64, PACK packsize } : nt
+  C_0 x |- { TYPE nt, ALIGN u32, OFFSET u64, PACK packsize } : nt
   -- Pack_ok: $num_size(nt) |- packsize : OK
   -- if int_3 = $packed_size(packsize)
   -- if $($lsl_(1, u32) >= 1) /\ $($lsl_(1, u32) <= int_3)
-  -- if MemoryT I64AT lim = C_0.MEMS[0]
+  -- if MemoryT I64AT lim = C_0.MEMS[x]
 
 rule Storeop_ok/none-i32at:
-  C_0 |- { TYPE nt, ALIGN u32, OFFSET u64, PACK eps } : nt
+  C_0 x |- { TYPE nt, ALIGN u32, OFFSET u64, PACK eps } : nt
   -- if int_3 = $num_size(nt)
   -- if $($lsl_(1, u32) >= 1) /\ $($lsl_(1, u32) <= int_3)
-  -- if MemoryT I32AT lim = C_0.MEMS[0]
+  -- if MemoryT I32AT lim = C_0.MEMS[x]
   -- if $(u64 < 4294967296)
 
 rule Storeop_ok/none-i64at:
-  C_0 |- { TYPE nt, ALIGN u32, OFFSET u64, PACK eps } : nt
+  C_0 x |- { TYPE nt, ALIGN u32, OFFSET u64, PACK eps } : nt
   -- if int_3 = $num_size(nt)
   -- if $($lsl_(1, u32) >= 1) /\ $($lsl_(1, u32) <= int_3)
-  -- if MemoryT I64AT lim = C_0.MEMS[0]
+  -- if MemoryT I64AT lim = C_0.MEMS[x]
 
-relation Vloadop_ok: context |- vloadop_ : vectype  hint(input %0 %1)
+relation Vloadop_ok: context memidx |- vloadop_ : vectype  hint(input %0 %1 %2)
 rule Vloadop_ok/some-i32at:
-  C_0 |- { TYPE vt, ALIGN u32, OFFSET u64, PACK (packsize, vext) } : vt
+  C_0 x |- { TYPE vt, ALIGN u32, OFFSET u64, PACK (packsize, vext) } : vt
   -- Pack_ok: $vec_size(vt) |- packsize : OK
   -- if int_3 = $packed_size(packsize)
   -- if $($lsl_(1, u32) >= 1) /\ $($lsl_(1, u32) <= int_3)
-  -- if MemoryT I32AT lim = C_0.MEMS[0]
+  -- if MemoryT I32AT lim = C_0.MEMS[x]
   -- if $(u64 < 4294967296)
 
 rule Vloadop_ok/some-i64at:
-  C_0 |- { TYPE vt, ALIGN u32, OFFSET u64, PACK (packsize, vext) } : vt
+  C_0 x |- { TYPE vt, ALIGN u32, OFFSET u64, PACK (packsize, vext) } : vt
   -- Pack_ok: $vec_size(vt) |- packsize : OK
   -- if int_3 = $packed_size(packsize)
   -- if $($lsl_(1, u32) >= 1) /\ $($lsl_(1, u32) <= int_3)
-  -- if MemoryT I64AT lim = C_0.MEMS[0]
+  -- if MemoryT I64AT lim = C_0.MEMS[x]
 
 rule Vloadop_ok/none-i32at:
-  C_0 |- { TYPE vt, ALIGN u32, OFFSET u64, PACK eps } : vt
+  C_0 x |- { TYPE vt, ALIGN u32, OFFSET u64, PACK eps } : vt
   -- if int_3 = $vec_size(vt)
   -- if $($lsl_(1, u32) >= 1) /\ $($lsl_(1, u32) <= int_3)
-  -- if MemoryT I32AT lim = C_0.MEMS[0]
+  -- if MemoryT I32AT lim = C_0.MEMS[x]
   -- if $(u64 < 4294967296)
 
 rule Vloadop_ok/none-i64at:
-  C_0 |- { TYPE vt, ALIGN u32, OFFSET u64, PACK eps } : vt
+  C_0 x |- { TYPE vt, ALIGN u32, OFFSET u64, PACK eps } : vt
   -- if int_3 = $vec_size(vt)
   -- if $($lsl_(1, u32) >= 1) /\ $($lsl_(1, u32) <= int_3)
-  -- if MemoryT I64AT lim = C_0.MEMS[0]
+  -- if MemoryT I64AT lim = C_0.MEMS[x]
 
-relation Vstoreop_ok: context |- vstoreop_ : vectype  hint(input %0 %1)
+relation Vstoreop_ok: context memidx |- vstoreop_ : vectype  hint(input %0 %1 %2)
 rule Vstoreop_ok/none-i32at:
-  C_0 |- { TYPE vt, ALIGN u32, OFFSET u64, PACK void } : vt
+  C_0 x |- { TYPE vt, ALIGN u32, OFFSET u64, PACK void } : vt
   -- if int_3 = $vec_size(vt)
   -- if $($lsl_(1, u32) >= 1) /\ $($lsl_(1, u32) <= int_3)
-  -- if MemoryT I32AT lim = C_0.MEMS[0]
+  -- if MemoryT I32AT lim = C_0.MEMS[x]
   -- if $(u64 < 4294967296)
 
 rule Vstoreop_ok/none-i64at:
-  C_0 |- { TYPE vt, ALIGN u32, OFFSET u64, PACK void } : vt
+  C_0 x |- { TYPE vt, ALIGN u32, OFFSET u64, PACK void } : vt
   -- if int_3 = $vec_size(vt)
   -- if $($lsl_(1, u32) >= 1) /\ $($lsl_(1, u32) <= int_3)
-  -- if MemoryT I64AT lim = C_0.MEMS[0]
+  -- if MemoryT I64AT lim = C_0.MEMS[x]
 
-relation Vlaneop_ok: context |- vlaneop_ : vectype  hint(input %0 %1)
+relation Vlaneop_ok: context memidx |- vlaneop_ : vectype  hint(input %0 %1 %2)
 rule Vlaneop_ok/some-i32at:
-  C_0 |- { TYPE vt, ALIGN u32, OFFSET u64, PACK packsize } : vt
+  C_0 x |- { TYPE vt, ALIGN u32, OFFSET u64, PACK packsize } : vt
   -- Pack_ok: $vec_size(vt) |- packsize : OK
   -- if int_3 = $packed_size(packsize)
   -- if $($lsl_(1, u32) >= 1) /\ $($lsl_(1, u32) <= int_3)
-  -- if MemoryT I32AT lim = C_0.MEMS[0]
+  -- if MemoryT I32AT lim = C_0.MEMS[x]
   -- if $(u64 < 4294967296)
 
 rule Vlaneop_ok/some-i64at:
-  C_0 |- { TYPE vt, ALIGN u32, OFFSET u64, PACK packsize } : vt
+  C_0 x |- { TYPE vt, ALIGN u32, OFFSET u64, PACK packsize } : vt
   -- Pack_ok: $vec_size(vt) |- packsize : OK
   -- if int_3 = $packed_size(packsize)
   -- if $($lsl_(1, u32) >= 1) /\ $($lsl_(1, u32) <= int_3)
-  -- if MemoryT I64AT lim = C_0.MEMS[0]
+  -- if MemoryT I64AT lim = C_0.MEMS[x]
 
 rule Instr_ok/unreachable:
   C_0 irt |- UNREACHABLE : ({INS (Ellipses, eps), OUTS (Ellipses, eps)}, eps)
@@ -374,35 +374,35 @@ rule Instr_ok/elem.drop:
 rule Instr_ok/load:
   C_0 irt |- LOAD x loadop_ : ({INS (NoEllipses, [NumT $numtype_of_addrtype(at)]), OUTS (NoEllipses, [NumT nt])}, eps)
   -- if MemoryT at lim = C_0.MEMS[x]
-  -- Loadop_ok: C_0 |- loadop_ : nt
+  -- Loadop_ok: C_0 x |- loadop_ : nt
 
 rule Instr_ok/store:
   C_0 irt |- STORE x storeop_ : ({INS (NoEllipses, [NumT $numtype_of_addrtype(at), NumT nt]), OUTS (NoEllipses, eps)}, eps)
   -- if MemoryT at lim = C_0.MEMS[x]
-  -- Storeop_ok: C_0 |- storeop_ : nt
+  -- Storeop_ok: C_0 x |- storeop_ : nt
 
 rule Instr_ok/vec.load:
   C_0 irt |- VEC.LOAD x vloadop_ : ({INS (NoEllipses, [NumT $numtype_of_addrtype(at)]), OUTS (NoEllipses, [VecT vt])}, eps)
   -- if MemoryT at lim = C_0.MEMS[x]
-  -- Vloadop_ok: C_0 |- vloadop_ : vt
+  -- Vloadop_ok: C_0 x |- vloadop_ : vt
 
 rule Instr_ok/vec.store:
   C_0 irt |- VEC.STORE x vstoreop_ : ({INS (NoEllipses, [NumT $numtype_of_addrtype(at), VecT vt]), OUTS (NoEllipses, eps)}, eps)
   -- if MemoryT at lim = C_0.MEMS[x]
-  -- Vstoreop_ok: C_0 |- vstoreop_ : vt
+  -- Vstoreop_ok: C_0 x |- vstoreop_ : vt
 
 rule Instr_ok/vec.load_lane:
   C_0 irt |- VEC.LOAD_LANE x vlaneop_ laneidx : ({INS (NoEllipses, [NumT $numtype_of_addrtype(at), VecT vt]), OUTS (NoEllipses, [VecT vt])}, eps)
   -- if vlaneop_ = { TYPE _, ALIGN _, OFFSET _, PACK packsize }
   -- if MemoryT at lim = C_0.MEMS[x]
-  -- Vlaneop_ok: C_0 |- vlaneop_ : vt
+  -- Vlaneop_ok: C_0 x |- vlaneop_ : vt
   -- if $(laneidx < ($vec_size(vt) / $packed_size(packsize)))
 
 rule Instr_ok/vec.store_lane:
   C_0 irt |- VEC.STORE_LANE x vlaneop_ laneidx : ({INS (NoEllipses, [NumT $numtype_of_addrtype(at), VecT vt]), OUTS (NoEllipses, eps)}, eps)
   -- if vlaneop_ = { TYPE _, ALIGN _, OFFSET _, PACK packsize }
   -- if MemoryT at lim = C_0.MEMS[x]
-  -- Vlaneop_ok: C_0 |- vlaneop_ : vt
+  -- Vlaneop_ok: C_0 x |- vlaneop_ : vt
   -- if $(laneidx < ($vec_size(vt) / $packed_size(packsize)))
 
 rule Instr_ok/memory.size:
