@@ -223,14 +223,11 @@ rule Instr_ok/br_on_null:
 
 rule Instr_ok/br_on_non_null:
   C_0 irt |- BR_ON_NON_NULL x : ({INS (NoEllipses, t_h* ++ [RefT (Null ht)]), OUTS (NoEllipses, t_h*)}, eps)
-  -- if null ht = $peek_ref(0, irt)
-  -- if t' = RefT (NoNull ht)
   -- if i = |C_0.LABELS[x]|
   -- if $(i > 0)
   -- if i' = $(i - 1)
   -- if t_h* = C_0.LABELS[x][0:i']
-  -- if t_l = C_0.LABELS[x][i']
-  -- if $match_valtype(C_0.TYPES, t', t_l)
+  -- if RefT (null ht) = C_0.LABELS[x][i']
 
 rule Instr_ok/br_on_cast:
   C_0 irt |- BR_ON_CAST x rt_1 rt_2 : ({INS (NoEllipses, t_h* ++ [RefT rt_1]), OUTS (NoEllipses, t_h* ++ [RefT $diff_reftype(rt_1, rt_2)])}, eps)
