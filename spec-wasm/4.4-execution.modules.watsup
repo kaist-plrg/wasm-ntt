@@ -62,8 +62,6 @@ rule Alloc_tables/cons:
   -- if tt = $inst_tabletype(moduleinst, tt_0)
   -- if TableT at lim rt = tt
   -- Eval_const: STO moduleinst |- const : (STO_eval, RefV r)
-  -- Ref_ok: STO_eval |- r : rtactual
-  -- if $match_reftype(moduleinst.TYPES, rtactual, rt)
   -- if n = $limits_min_nat(lim)
   -- if tir = { TYPE tt, REFS $make_<refval>(r, n) }
   -- if STO_1 = STO_eval[ .TABLES = STO_eval.TABLES ++ [tir] ]
