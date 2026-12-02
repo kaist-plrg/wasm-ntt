@@ -10,7 +10,7 @@ import unittest
 from scripts import triage_invocation_repeats as triage
 
 
-REFERENCE = pathlib.Path.home() / "Workspace/wasm-spectec/interpreter/wasm"
+REFERENCE = triage.REPO / triage.BUNDLED_REFERENCE
 
 HEADER = ";; Intended iid 2509\n;; Source vid 1\n\n;; Mutation GenFromTyp\n\n(;\nFrom [ (x) ]\nTo [ (y) ]\n;)\n\n"
 FINAL = '\n(assert_trap (invoke "f") "")\n\n;; Covered iids { 2509 }\n'
@@ -109,7 +109,7 @@ class OutputParsingTests(unittest.TestCase):
         self.assertEqual(stage.kind, "action")
 
 
-@unittest.skipUnless(REFERENCE.exists(), "needs the wasm-spectec reference interpreter")
+@unittest.skipUnless(REFERENCE.exists(), "needs the bundled reference interpreter")
 class ReferenceTriageTests(unittest.TestCase):
     def test_outcomes_of_synthetic_artifacts(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -124,7 +124,7 @@ class ReferenceTriageTests(unittest.TestCase):
             )
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 status = triage.main(
-                    [str(campaign), "--wasm-spectec", str(REFERENCE.parent.parent), "--timeout", "3"]
+                    [str(campaign), "--timeout", "3"]
                 )
             self.assertEqual(status, 0)
             with open(campaign / "triage" / "triage.csv") as handle:

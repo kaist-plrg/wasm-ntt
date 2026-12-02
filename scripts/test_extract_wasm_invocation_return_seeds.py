@@ -9,7 +9,10 @@ import unittest
 from scripts import extract_wasm_invocation_return_seeds as return_seeds
 
 
-REFERENCE = pathlib.Path.home() / "Workspace/wasm-spectec/interpreter/wasm"
+REFERENCE = (
+    pathlib.Path(__file__).resolve().parent.parent
+    / "_build/default/p4spec/lib/interface-wasm/interpreter/wasm.exe"
+)
 
 # A module with one function of type [] -> [], whose body is the given opcode
 # (0x00 unreachable, 0x01 nop) followed by end.

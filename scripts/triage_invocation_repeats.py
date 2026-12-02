@@ -7,8 +7,8 @@ traps. The ones worth a look are those the reference interpreter rejects at
 validation (validation soundness bug candidates) or runs to a different end.
 
 The script scans <campaign>/trapped/*.wast (first hits) and
-<campaign>/repeat/<iid>/*.wast (repeat hits), runs the reference interpreter of
-a wasm-spectec checkout on each, and writes triage.csv and summary.txt.
+<campaign>/repeat/<iid>/*.wast (repeat hits), runs the reference interpreter on
+each, and writes triage.csv and summary.txt.
 
 Usage:
   python3 scripts/triage_invocation_repeats.py CAMPAIGN [CAMPAIGN ...]
@@ -16,7 +16,9 @@ Usage:
 
 CAMPAIGN is the directory that holds trapped/ and repeat/, i.e. <gen-dir>/<name>
 of wasm-testgen; single .wast files are accepted too. The reference interpreter
-is DIR/interpreter/wasm, with DIR defaulting to ~/Workspace/wasm-spectec.
+is the one bundled with p4spec, the interpreter spec-wasm follows, built by dune
+at _build/default/p4spec/lib/interface-wasm/interpreter/wasm.exe. With
+--wasm-spectec DIR (or $WASM_SPECTEC) it is DIR/interpreter/wasm instead.
 
 Outcomes and verdicts (validation runs first with `wasm -d`, then the whole
 script runs with `wasm -t`):
@@ -57,8 +59,13 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
+if __package__:
+    from scripts import wasm_corpus_source
+else:
+    import wasm_corpus_source
+
 REPO = Path(__file__).resolve().parent.parent
-DEFAULT_WASM_SPECTEC = Path.home() / "Workspace" / "wasm-spectec"
+BUNDLED_REFERENCE = Path("_build/default/p4spec/lib/interface-wasm/interpreter/wasm.exe")
 
 VERDICTS = {
     "reference-invalid": "candidate",
@@ -644,16 +651,17 @@ def summarize(rows: list[dict], options, conditions: list[str]) -> str:
 
 def parse_arguments(argv: list[str] | None = None):
     parser = argparse.ArgumentParser(
-        description="Triage invocation-phase findings with the wasm-spectec reference interpreter.",
+        description="Triage invocation-phase findings with the reference interpreter.",
     )
     parser.add_argument("campaigns", nargs="+", type=Path,
                         help="campaign directories (holding trapped/ and repeat/) or .wast files")
     parser.add_argument("--wasm-spectec", type=Path,
-                        default=Path(os.environ.get("WASM_SPECTEC", DEFAULT_WASM_SPECTEC)),
-                        help="wasm-spectec checkout whose interpreter/wasm is the reference "
-                             "(default: $WASM_SPECTEC or ~/Workspace/wasm-spectec)")
+                        default=os.environ.get("WASM_SPECTEC"),
+                        help="use DIR/interpreter/wasm of this wasm-spectec checkout as the "
+                             "reference (default: $WASM_SPECTEC if set)")
     parser.add_argument("--reference-interpreter", type=Path,
-                        help="reference interpreter binary (default: WASM_SPECTEC/interpreter/wasm)")
+                        help="reference interpreter binary (default: the bundled one, "
+                             f"WASM_NTT/{BUNDLED_REFERENCE})")
     parser.add_argument("--out", type=Path,
                         help="output directory (default: CAMPAIGN/triage for one campaign)")
     parser.add_argument("--only", choices=["all", "trapped", "repeat"], default="all",
@@ -675,11 +683,21 @@ def parse_arguments(argv: list[str] | None = None):
                         help="example artifacts listed per candidate group (default: 3)")
     options = parser.parse_args(argv)
     options.campaigns = [path.resolve() for path in options.campaigns]
-    options.wasm_spectec = options.wasm_spectec.expanduser().resolve()
-    if options.reference_interpreter is None:
-        options.reference_interpreter = options.wasm_spectec / "interpreter" / "wasm"
-    options.reference_interpreter = options.reference_interpreter.expanduser().resolve()
     options.wasm_ntt = options.wasm_ntt.expanduser().resolve()
+    if options.wasm_spectec is not None:
+        options.wasm_spectec = Path(options.wasm_spectec).expanduser().resolve()
+    if options.reference_interpreter is not None:
+        options.reference_revision = "unknown"
+    elif options.wasm_spectec is not None:
+        options.reference_interpreter = options.wasm_spectec / "interpreter" / "wasm"
+        options.reference_revision = git_revision(options.wasm_spectec)
+    else:
+        options.reference_interpreter = options.wasm_ntt / BUNDLED_REFERENCE
+        options.reference_revision = (
+            f"{wasm_corpus_source.BASELINE_COMMIT[:9]} (bundled, "
+            f"wasm-ntt {git_revision(options.wasm_ntt)})"
+        )
+    options.reference_interpreter = options.reference_interpreter.expanduser().resolve()
     options.p4spectec = (options.p4spectec or options.wasm_ntt / "p4spectec").expanduser().resolve()
     options.spec_dir = (options.spec_dir or options.wasm_ntt / "spec-wasm").expanduser().resolve()
     if options.out is None:
@@ -691,7 +709,7 @@ def parse_arguments(argv: list[str] | None = None):
     if not os.access(options.reference_interpreter, os.X_OK):
         parser.error(
             f"reference interpreter {options.reference_interpreter} is missing; "
-            f"build it with `make -C {options.wasm_spectec / 'interpreter'}` "
+            "build it with `dune build lib/interface-wasm/interpreter/wasm.exe` in p4spec/ "
             "or pass --wasm-spectec/--reference-interpreter"
         )
     if options.spec_check and not os.access(options.p4spectec, os.X_OK):
@@ -729,7 +747,7 @@ def main(argv: list[str] | None = None) -> int:
         f"date: {datetime.datetime.now().isoformat(timespec='seconds')}",
         f"campaigns: {' '.join(str(path) for path in options.campaigns)}",
         f"reference interpreter: {options.reference_interpreter} "
-        f"(wasm-spectec {git_revision(options.wasm_spectec)})",
+        f"(wasm-spectec {options.reference_revision})",
         f"timeout {options.timeout:g}s, jobs {options.jobs}, only {options.only}, "
         f"wall {time.monotonic() - started:.1f}s",
     ]
@@ -745,7 +763,7 @@ def main(argv: list[str] | None = None) -> int:
             {
                 "campaigns": [str(path) for path in options.campaigns],
                 "reference_interpreter": str(options.reference_interpreter),
-                "wasm_spectec_revision": git_revision(options.wasm_spectec),
+                "wasm_spectec_revision": options.reference_revision,
                 "timeout": options.timeout,
                 "only": options.only,
                 "spec_check": options.spec_check,

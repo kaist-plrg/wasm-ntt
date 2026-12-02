@@ -8,11 +8,12 @@ Each generated seed has the shape
     (assert_return (invoke ...))     ; state-changing prefix, replayed with coverage OFF
     (assert_return (invoke ...) ...) ; final driver, the observed invocation
 
-Seeds are validated by replaying them through the reference interpreter built
-from the same tree as the test suite (not the one bundled with p4spec, which lags
-the spec); only seeds it accepts are written to the output directory. Seeds
-containing the `unreachable` instruction are excluded before replay, and the
-manifest records the source tree's commit so the corpus can be reproduced.
+Seeds are validated by replaying them through the reference interpreter
+bundled with p4spec; only seeds it accepts are written to the output directory.
+Seeds containing the `unreachable` instruction are excluded before replay. The
+source must be the unchanged test suite of the upstream commit named in
+wasm_corpus_source.py, which is the commit of the bundled interpreter; the
+manifest records it.
 """
 
 from __future__ import annotations
@@ -26,6 +27,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+
+if __package__:
+    from scripts import wasm_corpus_source
+else:
+    import wasm_corpus_source
 
 # Instructions that write to store-resident state.
 MUTATING_INSTR = re.compile(
@@ -468,19 +474,6 @@ def render_seed_full_replay(text: str, seed: Seed) -> str:
     return "\n\n".join(text[s : e + 1] for (s, e) in spans) + "\n"
 
 
-def source_provenance(source_root: pathlib.Path) -> tuple[str | None, bool | None]:
-    """The commit of the git tree holding the test suite, and whether the suite
-    has local changes; (None, None) outside a git checkout."""
-    def git(*args: str) -> subprocess.CompletedProcess:
-        return subprocess.run(["git", "-C", str(source_root), *args],
-                              check=False, capture_output=True, text=True)
-    head = git("rev-parse", "HEAD")
-    if head.returncode != 0:
-        return None, None
-    status = git("status", "--porcelain", "--", ".")
-    return head.stdout.strip(), bool(status.stdout.strip())
-
-
 def reference_replay(interpreter: pathlib.Path, path: pathlib.Path,
                      timeout_seconds: float) -> tuple[bool, int, str]:
     try:
@@ -495,7 +488,8 @@ def reference_replay(interpreter: pathlib.Path, path: pathlib.Path,
 
 def generate(source_root: pathlib.Path, output_dir: pathlib.Path,
              interpreter: pathlib.Path, timeout_seconds: float, jobs: int,
-             verify: bool, clean: bool, limit: int | None) -> dict:
+             verify: bool, clean: bool, limit: int | None,
+             provenance: dict | None = None) -> dict:
     # proposal suites live in subdirectories (memory64/, multi-memory/, simd/, ...);
     # they carry assert_return invocations too, so walk the tree.
     sources = sorted(
@@ -612,15 +606,11 @@ def generate(source_root: pathlib.Path, output_dir: pathlib.Path,
                     entries.append(entry)
 
     entries.sort(key=lambda e: (e["source"], e["source_index"]))
-    source_commit, source_dirty = source_provenance(source_root)
     manifest = {
-        "source_root": str(source_root),
-        "source_commit": source_commit,
-        "source_dirty": source_dirty,
+        **wasm_corpus_source.manifest_fields(source_root, sources, provenance),
         "output_dir": str(output_dir),
         "reference_interpreter": str(interpreter) if verify else None,
         "verified": verify,
-        "source_file_count": len(sources),
         "candidate_count": len(candidates) + len(excluded_entries),
         "excluded_unreachable_count": excluded,
         "accepted_count": accepted,
@@ -642,20 +632,24 @@ def main() -> int:
     )
     parser.add_argument("--source-root", default=str(pathlib.Path.home() / "Workspace/wasm-spectec/test/core"))
     parser.add_argument("--output-dir", default="test-invocation-return")
-    # The bundled p4spec interpreter lags the spec; validate against the
-    # interpreter built from the same tree as the test suite.
     parser.add_argument(
         "--reference-interpreter",
-        default=str(pathlib.Path.home() / "Workspace/wasm-spectec/interpreter/wasm"),
+        default="_build/default/p4spec/lib/interface-wasm/interpreter/wasm.exe",
     )
     parser.add_argument("--reference-timeout", type=float, default=30.0)
     parser.add_argument("--jobs", type=int, default=8)
     parser.add_argument("--no-verify", action="store_true", help="skip reference interpreter replay")
     parser.add_argument("--clean", action="store_true", help="replace the output directory")
     parser.add_argument("--limit", type=int, default=None, help="stop after N candidates (smoke test)")
+    wasm_corpus_source.add_source_check_argument(parser)
     args = parser.parse_args()
 
     try:
+        provenance = wasm_corpus_source.checked(
+            pathlib.Path(args.source_root).expanduser(), args.no_source_check
+        )
+        if not args.no_verify and not pathlib.Path(args.reference_interpreter).is_file():
+            raise OSError(f"no reference interpreter at {args.reference_interpreter}")
         manifest = generate(
             source_root=pathlib.Path(args.source_root).expanduser(),
             output_dir=pathlib.Path(args.output_dir),
@@ -665,8 +659,9 @@ def main() -> int:
             verify=not args.no_verify,
             clean=args.clean,
             limit=args.limit,
+            provenance=provenance,
         )
-    except (FileExistsError, OSError, WastParseError) as error:
+    except (FileExistsError, OSError, WastParseError, wasm_corpus_source.SourceError) as error:
         parser.exit(1, f"error: {error}\n")
 
     print(
