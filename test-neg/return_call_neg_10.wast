@@ -1,4 +1,9 @@
 (assert_invalid
-  (module (func $unbound-func (return_call 1)))
-  "unknown function"
+  (module
+    (func $type-result-more (result i32 i32) unreachable)
+    (func (result i32)
+      return_call $type-result-more
+    )
+  )
+  "type mismatch"
 )

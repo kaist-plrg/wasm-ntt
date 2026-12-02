@@ -1,4 +1,7 @@
 (assert_invalid
-  (module (table 0 (ref extern)))
+  (module
+    (type $f (func))
+    (table 10 (ref $f))
+  )
   "type mismatch"
 )

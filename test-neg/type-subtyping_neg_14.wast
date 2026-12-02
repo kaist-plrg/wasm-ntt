@@ -1,7 +1,4 @@
 (assert_invalid
-  (module
-    (type $a0 (sub (array i32)))
-    (type $a1 (sub $a0 (array i64)))
-  )
-  "sub type"
+  (module (func (param (ref null noextern)) (result (ref null nofunc)) (local.get 0)))
+  "type mismatch"
 )

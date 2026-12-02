@@ -1,7 +1,8 @@
 (assert_invalid
   (module
-    (func $arity-0-vs-1 (return_call 1))
-    (func (param i32))
+    (type $t (func))
+    (func $type-ref-vs-funcref (result (ref null $t)) (return_call 1))
+    (func (result funcref) (unreachable))
   )
   "type mismatch"
 )

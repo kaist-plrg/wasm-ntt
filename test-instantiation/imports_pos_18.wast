@@ -9,14 +9,6 @@
   (global (export "global-i32") i32 (i32.const 55))
   (global (export "global-f32") f32 (f32.const 44))
   (global (export "global-mut-i64") (mut i64) (i64.const 66))
-  (table (export "table-10-inf") 10 funcref)
-  (table (export "table-10-20") 10 20 funcref)
-  (table (export "table64-10-inf") i64 10 funcref)
-  (table (export "table64-10-20") i64 10 20 funcref)
-  (memory (export "memory-2-inf") 2)
-  (memory (export "memory-2-4") 2 4)
-  (memory (export "memory64-2-inf") i64 2)
-  (memory (export "memory64-2-4") i64 2 4)
   (tag (export "tag"))
   (tag $tag-i32 (param i32))
   (export "tag-i32" (tag $tag-i32))
@@ -108,50 +100,3 @@
 (module (import "test" "global-i32" (global i32)))
 
 (module (import "test" "global-f32" (global f32)))
-
-(module (import "test" "global-mut-i64" (global (mut i64))))
-
-(module
-  (type (func (result i32)))
-  (import "spectest" "table" (table $tab 10 20 funcref))
-  (import "test" "table64-10-inf" (table $tab64 i64 10 funcref))
-  (elem (table $tab) (i32.const 1) func $f $g)
-
-  (func (export "call") (param i32) (result i32)
-    (call_indirect $tab (type 0) (local.get 0))
-  )
-  (func $f (result i32) (i32.const 11))
-  (func $g (result i32) (i32.const 22))
-)
-
-(assert_return (invoke "call" (i32.const 1)) (i32.const 11))
-
-(assert_return (invoke "call" (i32.const 2)) (i32.const 22))
-
-(module
-  (type (func (result i32)))
-  (table $tab (import "spectest" "table") 10 20 funcref)
-  (table $tab64 (import "test" "table64-10-inf") i64 10 funcref)
-  (elem (table $tab) (i32.const 1) func $f $g)
-
-  (func (export "call") (param i32) (result i32)
-    (call_indirect $tab (type 0) (local.get 0))
-  )
-  (func $f (result i32) (i32.const 11))
-  (func $g (result i32) (i32.const 22))
-)
-
-(assert_return (invoke "call" (i32.const 1)) (i32.const 11))
-
-(assert_return (invoke "call" (i32.const 2)) (i32.const 22))
-
-(module
-  (import "spectest" "table" (table 0 funcref))
-  (import "spectest" "table" (table 0 funcref))
-  (import "test" "table64-10-inf" (table i64 10 funcref))
-  (import "test" "table64-10-inf" (table i64 10 funcref))
-  (table 10 funcref)
-  (table 10 funcref)
-  (table i64 10 funcref)
-  (table i64 10 funcref)
-)

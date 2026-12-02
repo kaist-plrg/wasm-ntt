@@ -1,4 +1,4 @@
 (assert_invalid
-  (module (table 1 (ref null func) (i32.const 0)))
+  (module (type $t (func)) (table 1 (ref $t) (ref.null func)))
   "type mismatch"
 )

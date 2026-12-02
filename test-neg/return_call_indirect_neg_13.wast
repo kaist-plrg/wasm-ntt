@@ -1,8 +1,11 @@
 (assert_invalid
   (module
-  (type (func))
-  (table 10 externref)
-  (func $return-call-indirect (return_call_indirect (type 0) (i32.const 0)))
+    (type $type-result-more (func (result i32 i32)))
+    (import "env" "table" (table $table 0 funcref))
+    (func $type-result-more (param i32) (result i32)
+      local.get 0
+      return_call_indirect $table (type $type-result-more)
+    )
   )
   "type mismatch"
 )

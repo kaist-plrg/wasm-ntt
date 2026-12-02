@@ -1,6 +1,6 @@
 (assert_invalid
   (module
-    (func $type-second-void-vs-num (return_call 1 (i32.const 1) (nop)))
+    (func $type-first-void-vs-num (return_call 1 (nop) (i32.const 1)))
     (func (param i32 i32))
   )
   "type mismatch"

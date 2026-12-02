@@ -1,9 +1,9 @@
 (assert_invalid
   (module
-    (type (func (param f64 i32)))
+    (type (func (param i32 f64)))
     (table 0 funcref)
-    (func $type-second-num-vs-num
-      (return_call_indirect (type 0) (i32.const 1) (f64.const 1) (i32.const 0))
+    (func $type-first-num-vs-num
+      (return_call_indirect (type 0) (f64.const 1) (i32.const 1) (i32.const 0))
     )
   )
   "type mismatch"

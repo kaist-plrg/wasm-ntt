@@ -1,7 +1,11 @@
 (assert_invalid
   (module
-    (table 0 funcref)
-    (func $large-type (return_call_indirect (type 1012321300) (i32.const 0)))
+    (type $type-result-i64-vs-i32 (func (result i64)))
+    (import "env" "table" (table $table 0 funcref))
+    (func $type-result-i64-vs-i32 (param i32) (result i32)
+      local.get 0
+      return_call_indirect $table (type $type-result-i64-vs-i32)
+    )
   )
-  "unknown type"
+  "type mismatch"
 )

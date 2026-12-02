@@ -18,5 +18,5 @@
   (func (result i32) (i32.const 8))
   (func (result i32) (i32.const 9))
   (func (export "test")
-    (table.init 1 (i32.const 12) (i32.const 0) (i32.const 5))
-    ))
+    (elem.drop 1)
+    (table.init 1 (i32.const 30) (i32.const 0) (i32.const 0))))

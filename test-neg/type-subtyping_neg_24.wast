@@ -1,7 +1,7 @@
 (assert_invalid
   (module
-    (type $f0 (sub (func)))
-    (type $f1 (sub $f0 (func (param i32))))
+    (type $s0 (sub (struct)))
+    (type $f0 (sub $s0 (func (param i32) (result i32))))
   )
   "sub type"
 )

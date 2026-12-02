@@ -9,14 +9,6 @@
   (global (export "global-i32") i32 (i32.const 55))
   (global (export "global-f32") f32 (f32.const 44))
   (global (export "global-mut-i64") (mut i64) (i64.const 66))
-  (table (export "table-10-inf") 10 funcref)
-  (table (export "table-10-20") 10 20 funcref)
-  (table (export "table64-10-inf") i64 10 funcref)
-  (table (export "table64-10-20") i64 10 20 funcref)
-  (memory (export "memory-2-inf") 2)
-  (memory (export "memory-2-4") 2 4)
-  (memory (export "memory64-2-inf") i64 2)
-  (memory (export "memory64-2-4") i64 2 4)
   (tag (export "tag"))
   (tag $tag-i32 (param i32))
   (export "tag-i32" (tag $tag-i32))
@@ -100,9 +92,3 @@
 (module (import "test" "func->i32" (func (result i32))))
 
 (module (import "test" "func->f32" (func (result f32))))
-
-(module (import "test" "func-i32->i32" (func (param i32) (result i32))))
-
-(module (import "test" "func-i64->i64" (func (param i64) (result i64))))
-
-(module (import "test" "global-i32" (global i32)))

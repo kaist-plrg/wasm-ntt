@@ -18,5 +18,5 @@
   (func (result i32) (i32.const 8))
   (func (result i32) (i32.const 9))
   (func (export "test")
-    (elem.drop 2)
-    ))
+    (elem.drop 1)
+    (elem.drop 1)))

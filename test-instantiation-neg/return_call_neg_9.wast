@@ -1,9 +1,7 @@
 (assert_invalid
   (module
-    (func $f (result i32 i32) unreachable)
-    (func (result i32)
-      return_call $f
-    )
+    (func $type-second-num-vs-num (return_call 1 (i32.const 1) (f64.const 1)))
+    (func (param f64 i32))
   )
   "type mismatch"
 )

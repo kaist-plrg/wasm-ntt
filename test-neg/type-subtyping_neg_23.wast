@@ -1,7 +1,7 @@
 (assert_invalid
   (module
-    (type $a (sub (struct (field (ref any)))))
-    (type $b (sub $a (struct (field (mut (ref any))))))
+    (type $f0 (sub (func (param i32) (result i32))))
+    (type $a0 (sub $f0 (array i32)))
   )
-  "sub type 1 does not match super type"
+  "sub type"
 )

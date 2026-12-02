@@ -1,4 +1,4 @@
 (assert_invalid
-  (module (table 1 (ref func) (ref.null func)))
+  (module (table 0 (ref extern)))
   "type mismatch"
 )

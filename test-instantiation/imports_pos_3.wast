@@ -1,6 +1,1 @@
-(module
-  (import "spectest" "print_i32" (func $imported_print (param i32)))
-  (func (export "print_i32") (param $i i32)
-    (call $imported_print (local.get $i))
-  )
-)
+(module (table (export "table-10-20") 10 20 funcref))

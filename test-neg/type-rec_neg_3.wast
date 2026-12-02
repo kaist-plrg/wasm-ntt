@@ -1,9 +1,8 @@
 (assert_invalid
   (module
-    (rec (type $f1 (func)) (type (struct)))
-    (rec (type (struct)) (type $f2 (func)))
-    (global (ref $f1) (ref.func $f))
-    (func $f (type $f2))
+    (rec (type $ft (func)) (type (func)))
+    (func $f)  ;; the implicit type of $f is not $ft
+    (global (ref $ft) (ref.func $f))
   )
   "type mismatch"
 )

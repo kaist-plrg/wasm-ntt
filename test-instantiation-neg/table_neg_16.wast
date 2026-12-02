@@ -1,4 +1,4 @@
 (assert_invalid
-  (module (table 0 (ref func)))
+  (module (type $t (func)) (table 0 (ref $t)))
   "type mismatch"
 )

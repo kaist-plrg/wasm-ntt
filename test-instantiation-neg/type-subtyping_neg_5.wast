@@ -1,7 +1,4 @@
 (assert_invalid
-  (module
-    (type $t (struct))
-    (type $s (sub $t (struct)))
-  )
-  "sub type"
+  (module (func (param (ref null nofunc)) (result (ref null any)) (local.get 0)))
+  "type mismatch"
 )
