@@ -376,9 +376,10 @@ let string_of_phase_error = phase_error_message
 let boot_warm (filename_cov : string) : DCov_multi.t =
   DCov_multi.load filename_cov
 
-let wasm_boot_warm ~(phase : Config.wasm_phase) (filename_cov : string) :
+let wasm_boot_warm ~(spec : Metadata.spec_identity)
+    ~(phase : Config.wasm_phase) (filename_cov : string) :
     (DCov_multi.t, Phase.phase_error) result =
-  Result.bind (Metadata.validate ~phase filename_cov) (fun () ->
+  Result.bind (Metadata.validate ~spec ~phase filename_cov) (fun () ->
       try Ok (DCov_multi.load filename_cov) with
       | Sys_error message ->
           Error

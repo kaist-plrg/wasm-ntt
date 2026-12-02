@@ -1691,7 +1691,8 @@ let wasm_harvest_fragments (modes : Modes.t) (log : Logger.t)
 
 let wasm_fuzzer_init ?(switches : Mutate.switches = Mutate.all_on)
     ?(repeat : Wasm_repeat.options = Wasm_repeat.default_options)
-    ?(candidate_timeout : int = 0) (spec : spec) (phase : Config.wasm_phase)
+    ?(candidate_timeout : int = 0) ~(spec_identity : Metadata.spec_identity)
+    (spec : spec) (phase : Config.wasm_phase)
     (dirname_gen : string)
     (name_campaign : string option) (randseed : int option)
     (logmode : Modes.logmode) (bootmode : Modes.bootmode)
@@ -1817,7 +1818,7 @@ let wasm_fuzzer_init ?(switches : Mutate.switches = Mutate.all_on)
         | Config.Instantiation, _ :: _ -> [ "Init_with_store_ok"; "Invoke" ]
         | _ -> [ Config.coverage_relation phase ])
     | Warm path_boot -> (
-        match Metadata.read ~phase path_boot with
+        match Metadata.read ~spec:spec_identity ~phase path_boot with
         | Ok metadata -> metadata.Metadata.coverage_relations
         | Error error ->
             failwith
@@ -1826,7 +1827,10 @@ let wasm_fuzzer_init ?(switches : Mutate.switches = Mutate.all_on)
   in
   let write_coverage ?(relations = coverage_relations) path coverage =
     DCov_multi.log ~path_cov_opt:(Some path) coverage;
-    match Metadata.write ~phase ~coverage_relations:relations path with
+    match
+      Metadata.write ~spec:spec_identity ~phase ~coverage_relations:relations
+        path
+    with
     | Ok () -> ()
     | Error error ->
         Logger.close log_init;
@@ -1924,7 +1928,7 @@ let wasm_fuzzer_init ?(switches : Mutate.switches = Mutate.all_on)
             cover_after_invocation
         | Error failures -> fail_boot "Wasm cold boot" failures)
     | Warm path_boot -> (
-        match Boot.wasm_boot_warm ~phase path_boot with
+        match Boot.wasm_boot_warm ~spec:spec_identity ~phase path_boot with
         | Ok coverage -> coverage
         | Error error ->
             Logger.close log_init;
@@ -1974,7 +1978,7 @@ let wasm_fuzzer_init ?(switches : Mutate.switches = Mutate.all_on)
 
 let wasm_fuzzer ?(switches : Mutate.switches = Mutate.all_on)
     ?(repeat : Wasm_repeat.options = Wasm_repeat.default_options)
-    ?(candidate_timeout : int = 0)
+    ?(candidate_timeout : int = 0) ~(spec_identity : Metadata.spec_identity)
     (budget : Config.wasm_budget) (spec : spec)
     (phase : Config.wasm_phase)
     (dirname_gen : string) (name_campaign : string option)
@@ -1984,7 +1988,8 @@ let wasm_fuzzer ?(switches : Mutate.switches = Mutate.all_on)
     (mutationmode : Modes.mutationmode)
     (covermode : Modes.covermode) (focus : Config.wasm_focus option) : unit =
   let config =
-    wasm_fuzzer_init ~switches ~repeat ~candidate_timeout spec phase dirname_gen
+    wasm_fuzzer_init ~switches ~repeat ~candidate_timeout ~spec_identity spec
+      phase dirname_gen
       name_campaign randseed logmode
       bootmode boot_observe_dirs boot_invoke_dirs mutationmode covermode focus
       budget
@@ -2003,14 +2008,16 @@ let wasm_fuzzer ?(switches : Mutate.switches = Mutate.all_on)
         | Config.Instantiation, _ :: _ -> [ "Init_with_store_ok"; "Invoke" ]
         | _ -> [ Config.coverage_relation phase ])
     | Warm path_boot -> (
-        match Metadata.read ~phase path_boot with
+        match Metadata.read ~spec:spec_identity ~phase path_boot with
         | Ok metadata -> metadata.Metadata.coverage_relations
         | Error error ->
             failwith
               ("Wasm final coverage metadata read failed: "
               ^ Boot.string_of_phase_error error))
   in
-  match Metadata.write ~phase ~coverage_relations path_cov with
+  match
+    Metadata.write ~spec:spec_identity ~phase ~coverage_relations path_cov
+  with
   | Ok () -> ()
   | Error error ->
       failwith

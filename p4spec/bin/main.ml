@@ -1050,8 +1050,12 @@ let wasm_run_testgen_command =
                  (CommandError "Error: -timeout-candidate should be positive")
            | Some seconds -> seconds
          in
+         let spec_identity =
+           Backend_testgen_neg.Wasm_coverage_metadata.spec_identity_of_files
+             paths_spec
+         in
          Backend_testgen_neg.Gen.wasm_fuzzer ~switches ~repeat ~candidate_timeout
-           budget spec_sl phase gendir
+           ~spec_identity budget spec_sl phase gendir
            name_campaign randseed logmode bootmode boot_observe_dirs
            boot_invoke_dirs mutationmode covermode focus
        with

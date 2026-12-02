@@ -1,15 +1,19 @@
 module Phase = Wasm_phase
 
+(* Branch ids in a coverage file number the premises of one specification, so
+   a coverage file is only meaningful with the specification it was made with. *)
+type spec_identity = { spec_digest : string; reference_commit : string }
+
 type coverage_metadata = {
   schema : int;
   phase : Config.wasm_phase;
   coverage_relations : string list;
   oracle : string;
+  spec : spec_identity;
 }
 
-let validation_schema = 1
-let instantiation_schema = 2
-let invocation_schema = 3
+(* Schemas 1 to 3 had no specification identity. *)
+let schema = 4
 let validation_oracle = "phase-direct"
 let instantiation_oracle = "phase-direct-roots"
 let invocation_oracle = "phase-direct"
@@ -19,6 +23,26 @@ let temporary_path coverage = metadata_path coverage ^ ".tmp"
 
 let error format =
   Format.kasprintf (fun message -> Phase.CoverageMetadataError message) format
+
+let read_file path =
+  let channel = open_in_bin path in
+  Fun.protect
+    ~finally:(fun () -> close_in_noerr channel)
+    (fun () -> really_input_string channel (in_channel_length channel))
+
+let spec_identity_of_files paths =
+  let buffer = Buffer.create 65536 in
+  List.iter
+    (fun path ->
+      let contents = read_file path in
+      Buffer.add_string buffer (Filename.basename path);
+      Buffer.add_char buffer '\000';
+      Buffer.add_string buffer (string_of_int (String.length contents));
+      Buffer.add_char buffer '\000';
+      Buffer.add_string buffer contents)
+    paths;
+  { spec_digest = "md5:" ^ Digest.to_hex (Digest.string (Buffer.contents buffer));
+    reference_commit = Wasm_interface.Upstream.commit }
 
 let validate_relation_set phase relations =
   match phase with
@@ -58,7 +82,12 @@ let validate_relation_set phase relations =
       if relations = [ "Invoke" ] then Ok relations
       else Error (error "invocation coverage relations must be exactly Invoke")
 
-let metadata_for ?coverage_relations phase =
+let oracle_of_phase = function
+  | Config.Validation -> validation_oracle
+  | Config.Instantiation -> instantiation_oracle
+  | Config.Invocation -> invocation_oracle
+
+let metadata_for ?coverage_relations ~spec phase =
   let relations =
     match coverage_relations with
     | Some relations -> relations
@@ -66,47 +95,34 @@ let metadata_for ?coverage_relations phase =
   in
   Result.map
     (fun coverage_relations ->
-      match phase with
-      | Config.Validation ->
-          { schema = validation_schema;
-            phase;
-            coverage_relations;
-            oracle = validation_oracle }
-      | Config.Instantiation ->
-          { schema = instantiation_schema;
-            phase;
-            coverage_relations;
-            oracle = instantiation_oracle }
-      | Config.Invocation ->
-          { schema = invocation_schema;
-            phase;
-            coverage_relations;
-            oracle = invocation_oracle })
+      { schema; phase; coverage_relations; oracle = oracle_of_phase phase; spec })
     (validate_relation_set phase relations)
 
 let json_of_metadata metadata =
-  match metadata.phase with
-  | Config.Validation ->
-      `Assoc
-        [ ("schema", `Int metadata.schema);
-          ("phase", `String (Config.string_of_wasm_phase metadata.phase));
-          ("coverage_relation", `String "Modules_ok");
-          ("oracle", `String metadata.oracle) ]
-  | Config.Instantiation | Config.Invocation ->
-      `Assoc
-        [ ("schema", `Int metadata.schema);
-          ("phase", `String (Config.string_of_wasm_phase metadata.phase));
-          ( "coverage_relations",
-            `List (List.map (fun relation -> `String relation) metadata.coverage_relations) );
-          ("oracle", `String metadata.oracle) ]
+  let relations =
+    match metadata.phase with
+    | Config.Validation -> ("coverage_relation", `String "Modules_ok")
+    | Config.Instantiation | Config.Invocation ->
+        ( "coverage_relations",
+          `List
+            (List.map (fun relation -> `String relation) metadata.coverage_relations)
+        )
+  in
+  `Assoc
+    [ ("schema", `Int metadata.schema);
+      ("phase", `String (Config.string_of_wasm_phase metadata.phase));
+      relations;
+      ("oracle", `String metadata.oracle);
+      ("spec_digest", `String metadata.spec.spec_digest);
+      ("reference_commit", `String metadata.spec.reference_commit) ]
 
 let remove_if_present path =
   try
     if Sys.file_exists path && not (Sys.is_directory path) then Sys.remove path
   with Sys_error _ -> ()
 
-let write ?coverage_relations ~phase coverage =
-  Result.bind (metadata_for ?coverage_relations phase) (fun metadata ->
+let write ?coverage_relations ~spec ~phase coverage =
+  Result.bind (metadata_for ?coverage_relations ~spec phase) (fun metadata ->
       let path = metadata_path coverage in
       let temporary = temporary_path coverage in
       let completed = ref false in
@@ -183,81 +199,95 @@ let parse_phase fields =
       | Ok phase -> Ok phase
       | Error message -> Error (error "coverage metadata has %s" message))
 
+let identity_fields = [ "spec_digest"; "reference_commit" ]
+
+let validate_schema fields =
+  Result.bind (int_field "schema" fields) (fun found ->
+      if found = schema then Ok ()
+      else
+        Error (error "coverage metadata schema must be %d (found %d)" schema found))
+
+let validate_spec ~spec fields =
+  Result.bind (string_field "spec_digest" fields) (fun spec_digest ->
+      Result.bind (string_field "reference_commit" fields)
+        (fun reference_commit ->
+          if not (String.equal spec_digest spec.spec_digest) then
+            Error
+              (error
+                 "coverage metadata specification mismatch: the coverage file \
+                  was made with specification %s but this specification is %s"
+                 spec_digest spec.spec_digest)
+          else if not (String.equal reference_commit spec.reference_commit) then
+            Error
+              (error
+                 "coverage metadata reference interpreter mismatch: the \
+                  coverage file was made with %s but this build has %s"
+                 reference_commit spec.reference_commit)
+          else Ok ()))
+
 let validate_validation fields =
   Result.bind
-    (exact_fields [ "schema"; "phase"; "coverage_relation"; "oracle" ] fields)
+    (exact_fields
+       ([ "schema"; "phase"; "coverage_relation"; "oracle" ] @ identity_fields)
+       fields)
     (fun () ->
-      Result.bind (int_field "schema" fields) (fun schema ->
-          if schema <> validation_schema then
+      Result.bind (string_field "coverage_relation" fields) (fun relation ->
+          if not (String.equal relation "Modules_ok") then
             Error
-              (error "coverage metadata schema must be %d (found %d)"
-                 validation_schema schema)
+              (error
+                 "coverage metadata relation mismatch: expected Modules_ok but found %s"
+                 relation)
           else
-            Result.bind (string_field "coverage_relation" fields) (fun relation ->
-                if not (String.equal relation "Modules_ok") then
+            Result.bind (string_field "oracle" fields) (fun oracle ->
+                if String.equal oracle validation_oracle then
+                  Ok [ "Modules_ok" ]
+                else
                   Error
                     (error
-                       "coverage metadata relation mismatch: expected Modules_ok but found %s"
-                       relation)
-                else
-                  Result.bind (string_field "oracle" fields) (fun oracle ->
-                      if String.equal oracle validation_oracle then
-                        Ok [ "Modules_ok" ]
-                      else
-                        Error
-                          (error
-                             "coverage metadata oracle mismatch: expected %s but found %s"
-                             validation_oracle oracle)))))
+                       "coverage metadata oracle mismatch: expected %s but found %s"
+                       validation_oracle oracle))))
 
 let validate_instantiation fields =
   Result.bind
-    (exact_fields [ "schema"; "phase"; "coverage_relations"; "oracle" ] fields)
+    (exact_fields
+       ([ "schema"; "phase"; "coverage_relations"; "oracle" ] @ identity_fields)
+       fields)
     (fun () ->
-      Result.bind (int_field "schema" fields) (fun schema ->
-          if schema <> instantiation_schema then
-            Error
-              (error "coverage metadata schema must be %d (found %d)"
-                 instantiation_schema schema)
-          else
-            Result.bind (string_list_field "coverage_relations" fields)
-              (fun relations ->
-                Result.bind
-                  (validate_relation_set Config.Instantiation relations)
-                  (fun canonical_relations ->
-                    Result.bind (string_field "oracle" fields) (fun oracle ->
-                        if String.equal oracle instantiation_oracle then
-                          Ok canonical_relations
-                        else
-                          Error
-                            (error
-                               "coverage metadata oracle mismatch: expected %s but found %s"
-                               instantiation_oracle oracle))))))
+      Result.bind (string_list_field "coverage_relations" fields)
+        (fun relations ->
+          Result.bind
+            (validate_relation_set Config.Instantiation relations)
+            (fun canonical_relations ->
+              Result.bind (string_field "oracle" fields) (fun oracle ->
+                  if String.equal oracle instantiation_oracle then
+                    Ok canonical_relations
+                  else
+                    Error
+                      (error
+                         "coverage metadata oracle mismatch: expected %s but found %s"
+                         instantiation_oracle oracle)))))
 
 let validate_invocation fields =
   Result.bind
-    (exact_fields [ "schema"; "phase"; "coverage_relations"; "oracle" ] fields)
+    (exact_fields
+       ([ "schema"; "phase"; "coverage_relations"; "oracle" ] @ identity_fields)
+       fields)
     (fun () ->
-      Result.bind (int_field "schema" fields) (fun schema ->
-          if schema <> invocation_schema then
-            Error
-              (error "coverage metadata schema must be %d (found %d)"
-                 invocation_schema schema)
-          else
-            Result.bind (string_list_field "coverage_relations" fields)
-              (fun relations ->
-                Result.bind
-                  (validate_relation_set Config.Invocation relations)
-                  (fun canonical_relations ->
-                    Result.bind (string_field "oracle" fields) (fun oracle ->
-                        if String.equal oracle invocation_oracle then
-                          Ok canonical_relations
-                        else
-                          Error
-                            (error
-                               "coverage metadata oracle mismatch: expected %s but found %s"
-                               invocation_oracle oracle))))))
+      Result.bind (string_list_field "coverage_relations" fields)
+        (fun relations ->
+          Result.bind
+            (validate_relation_set Config.Invocation relations)
+            (fun canonical_relations ->
+              Result.bind (string_field "oracle" fields) (fun oracle ->
+                  if String.equal oracle invocation_oracle then
+                    Ok canonical_relations
+                  else
+                    Error
+                      (error
+                         "coverage metadata oracle mismatch: expected %s but found %s"
+                         invocation_oracle oracle)))))
 
-let read ~phase coverage =
+let read ~spec ~phase coverage =
   let path = metadata_path coverage in
   let parsed =
     try Ok (Yojson.Safe.from_file path) with
@@ -275,35 +305,34 @@ let read ~phase coverage =
   in
   Result.bind parsed (function
     | `Assoc fields ->
-        if List.length fields <> 4 then
-          Error
-            (error
-               "coverage metadata must contain exactly four phase metadata fields")
-        else
-          Result.bind (parse_phase fields) (fun actual_phase ->
-              if actual_phase <> phase then
-                Error
-                  (error
-                     "coverage metadata phase mismatch: requested %s but found %s"
-                     (Config.string_of_wasm_phase phase)
-                     (Config.string_of_wasm_phase actual_phase))
-              else
-                let schema, oracle, validate_fields =
-                  match phase with
-                  | Config.Validation ->
-                      (validation_schema, validation_oracle, validate_validation)
-                  | Config.Instantiation ->
-                      ( instantiation_schema,
-                        instantiation_oracle,
-                        validate_instantiation )
-                  | Config.Invocation ->
-                      (invocation_schema, invocation_oracle, validate_invocation)
-                in
-                Result.map
-                  (fun coverage_relations ->
-                    { schema; phase; coverage_relations; oracle })
-                  (validate_fields fields))
+        Result.bind (parse_phase fields) (fun actual_phase ->
+            if actual_phase <> phase then
+              Error
+                (error
+                   "coverage metadata phase mismatch: requested %s but found %s"
+                   (Config.string_of_wasm_phase phase)
+                   (Config.string_of_wasm_phase actual_phase))
+            else
+              (* The schema comes first so that a file written before the
+                 specification identity existed is reported as an old file. *)
+              Result.bind (validate_schema fields) (fun () ->
+                  let validate_fields =
+                    match phase with
+                    | Config.Validation -> validate_validation
+                    | Config.Instantiation -> validate_instantiation
+                    | Config.Invocation -> validate_invocation
+                  in
+                  Result.bind (validate_fields fields)
+                    (fun coverage_relations ->
+                      Result.map
+                        (fun () ->
+                          { schema;
+                            phase;
+                            coverage_relations;
+                            oracle = oracle_of_phase phase;
+                            spec })
+                        (validate_spec ~spec fields))))
     | _ -> Error (error "coverage metadata must be a JSON object"))
 
-let validate ~phase coverage =
-  Result.map (fun _ -> ()) (read ~phase coverage)
+let validate ~spec ~phase coverage =
+  Result.map (fun _ -> ()) (read ~spec ~phase coverage)
