@@ -903,6 +903,11 @@ let wasm_run_testgen_command =
      and focus =
        flag "-focus" no_arg
          ~doc:"focus on one dangling id and its close-missing Wasm program"
+     and targets =
+       flag "-target"
+         (optional
+            (Core.Command.Arg_type.comma_separated ~strip_whitespace:true int))
+         ~doc:"IID,... fuzz only these dangling premises (all by default)"
      and disabled_mutations =
        flag "-disable-mutation" (listed string)
          ~doc:
@@ -998,6 +1003,24 @@ let wasm_run_testgen_command =
                  (CommandError
                     "Error: -pid and -w are only valid with -focus")
          in
+         let targets =
+           Option.value ~default:[] targets |> Domain.Lib.IIdSet.of_list
+         in
+         if (not (Domain.Lib.IIdSet.is_empty targets)) && Option.is_some focus
+         then
+           raise (CommandError "Error: -target cannot be combined with -focus");
+         let unknown =
+           Domain.Lib.IIdSet.diff targets
+             (Coverage.Dangling.Multi.Cover.dom
+                (Coverage.Dangling.Multi.init spec_sl))
+         in
+         if not (Domain.Lib.IIdSet.is_empty unknown) then
+           raise
+             (CommandError
+                (Format.sprintf
+                   "Error: -target %s: no such dangling premise in this \
+                    specification"
+                   (Backend_testgen_neg.Gen.string_of_iids unknown)));
          let budget =
            match (fuel, timeout, focus) with
            | Some _, Some _, _ ->
@@ -1054,8 +1077,8 @@ let wasm_run_testgen_command =
            Backend_testgen_neg.Wasm_coverage_metadata.spec_identity_of_files
              paths_spec
          in
-         Backend_testgen_neg.Gen.wasm_fuzzer ~switches ~repeat ~candidate_timeout
-           ~spec_identity budget spec_sl phase gendir
+         Backend_testgen_neg.Gen.wasm_fuzzer ~switches ~targets ~repeat
+           ~candidate_timeout ~spec_identity budget spec_sl phase gendir
            name_campaign randseed logmode bootmode boot_observe_dirs
            boot_invoke_dirs mutationmode covermode focus
        with

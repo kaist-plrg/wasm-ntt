@@ -937,6 +937,7 @@ let repeat_first_hits (config : Config.tw) (iids_hit : IIdSet.t) :
   if not (Wasm_repeat.enabled config.repeat) then []
   else
     IIdSet.elements iids_hit
+    |> List.filter (Config.is_target config)
     |> List.filter_map (fun hit ->
            match (DCov_multi.Cover.find hit config.seed.cover).status with
            | Miss (_ :: _ as seeds) -> Some (hit, seeds)
@@ -1532,7 +1533,10 @@ let fuzz_danglingsw ?(deadline : float option) (fuel : int)
               fuzz_danglingw ?deadline fuel focus.iid config log query
                 [ focus.filename_wasm ]))
   | None ->
-      let iids = DCov_multi.Cover.dom config.seed.cover in
+      let iids =
+        DCov_multi.Cover.dom config.seed.cover
+        |> IIdSet.filter (Config.is_target config)
+      in
       IIdSet.iter
         (fun iid ->
           let branch = DCov_multi.Cover.find iid config.seed.cover in
@@ -1689,7 +1693,27 @@ let wasm_harvest_fragments (modes : Modes.t) (log : Logger.t)
         Mutate.components;
       fragments
 
+let string_of_iids (iids : IIdSet.t) : string =
+  IIdSet.elements iids |> List.map string_of_int |> String.concat ","
+
+(* A target that boot already hit, or that has no close-miss seed, is not
+   fuzzed *)
+let log_targets (modes : Modes.t) (log : Logger.t) (targets : IIdSet.t)
+    (cover : DCov_multi.Cover.t) : unit =
+  let hit = IIdSet.filter (DCov_multi.is_hit cover) targets in
+  let fuzzed = IIdSet.filter (DCov_multi.is_close_miss cover) targets in
+  let unseeded = IIdSet.diff targets (IIdSet.union hit fuzzed) in
+  List.iter
+    (fun (label, iids) ->
+      F.asprintf "[TARGET] %s: %d%s" label (IIdSet.cardinal iids)
+        (if IIdSet.is_empty iids then "" else " (" ^ string_of_iids iids ^ ")")
+      |> Logger.log modes.logmode log)
+    [ ("to fuzz", fuzzed);
+      ("already hit at boot", hit);
+      ("no close-miss seed, not fuzzed", unseeded) ]
+
 let wasm_fuzzer_init ?(switches : Mutate.switches = Mutate.all_on)
+    ?(targets : IIdSet.t = IIdSet.empty)
     ?(repeat : Wasm_repeat.options = Wasm_repeat.default_options)
     ?(candidate_timeout : int = 0) ~(spec_identity : Metadata.spec_identity)
     (spec : spec) (phase : Config.wasm_phase)
@@ -1742,7 +1766,9 @@ let wasm_fuzzer_init ?(switches : Mutate.switches = Mutate.all_on)
     (match focus with
     | Some focus ->
         F.asprintf " -focus -pid %d -w %s" focus.iid focus.filename_wasm
-    | None -> "")
+    | None ->
+        if IIdSet.is_empty targets then ""
+        else " -target " ^ string_of_iids targets)
     (match budget with
     | Config.WasmFuel fuel -> F.asprintf " -fuel %d" fuel
     | Config.WasmTimeout timeout -> F.asprintf " -timeout %d" timeout)
@@ -1951,6 +1977,8 @@ let wasm_fuzzer_init ?(switches : Mutate.switches = Mutate.all_on)
     Config.samples_derivation_source Config.trials_mutation Config.trials_seed
     Config.timeout_seed
   |> Logger.log modes.logmode log_init;
+  if not (IIdSet.is_empty targets) then
+    log_targets modes log_init targets cover_seed;
   let fragments = wasm_harvest_fragments modes log_init phase switches in
   let mutation =
     Mutate.
@@ -1973,10 +2001,11 @@ let wasm_fuzzer_init ?(switches : Mutate.switches = Mutate.all_on)
     |> names)
   |> Logger.log modes.logmode log_init;
   Logger.close log_init;
-  Config.initw ~focus ~mutation ~repeat ~candidate_timeout randseed modes
-    specenv storage seed
+  Config.initw ~focus ~targets ~mutation ~repeat ~candidate_timeout randseed
+    modes specenv storage seed
 
 let wasm_fuzzer ?(switches : Mutate.switches = Mutate.all_on)
+    ?(targets : IIdSet.t = IIdSet.empty)
     ?(repeat : Wasm_repeat.options = Wasm_repeat.default_options)
     ?(candidate_timeout : int = 0) ~(spec_identity : Metadata.spec_identity)
     (budget : Config.wasm_budget) (spec : spec)
@@ -1988,8 +2017,8 @@ let wasm_fuzzer ?(switches : Mutate.switches = Mutate.all_on)
     (mutationmode : Modes.mutationmode)
     (covermode : Modes.covermode) (focus : Config.wasm_focus option) : unit =
   let config =
-    wasm_fuzzer_init ~switches ~repeat ~candidate_timeout ~spec_identity spec
-      phase dirname_gen
+    wasm_fuzzer_init ~switches ~targets ~repeat ~candidate_timeout
+      ~spec_identity spec phase dirname_gen
       name_campaign randseed logmode
       bootmode boot_observe_dirs boot_invoke_dirs mutationmode covermode focus
       budget

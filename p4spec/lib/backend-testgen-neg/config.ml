@@ -116,6 +116,8 @@ type tw = {
   storage : storage;
   seed : seed;
   focus : wasm_focus option;
+  (* Dangling premises to fuzz; empty means all *)
+  targets : IIdSet.t;
   mutation : Mutate.options;
   repeat : Wasm_repeat.t;
   (* Seconds one candidate may take before it is skipped; 0 is off *)
@@ -295,6 +297,7 @@ let init (randseed : int option) (modes : Modes.t) (specenv : specenv)
   { rand; modes; specenv; storage; seed }
 
 let initw ?(focus : wasm_focus option = None)
+    ?(targets : IIdSet.t = IIdSet.empty)
     ?(mutation : Mutate.options = Mutate.default_options)
     ?(repeat : Wasm_repeat.options = Wasm_repeat.default_options)
     ?(candidate_timeout : int = 0) (randseed : int option) (modes : Modes.t)
@@ -308,10 +311,14 @@ let initw ?(focus : wasm_focus option = None)
     storage;
     seed;
     focus;
+    targets;
     mutation;
     repeat = Wasm_repeat.create repeat;
     candidate_timeout;
   }
+
+let is_target (config : tw) (iid : iid) : bool =
+  IIdSet.is_empty config.targets || IIdSet.mem iid config.targets
 
 (* Seed updater *)
 
