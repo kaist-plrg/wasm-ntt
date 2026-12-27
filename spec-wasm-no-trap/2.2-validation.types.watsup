@@ -14,9 +14,9 @@ relation Storagetype_ok: context |- storagetype : OK   hint(input %0 %1)
 relation Fieldtype_ok: context |- fieldtype : OK      hint(input %0 %1)
 relation Structtype_ok: context |- structtype : OK        hint(input %0 %1)
 relation Arraytype_ok: context |- arraytype : OK          hint(input %0 %1)
-relation Strtype_ok: context |- strtype : OK                hint(input %0 %1)
+relation Strtype_ok: context |- comptype : OK                hint(input %0 %1)
 relation Subtype_sub_ok: context typeidx |- subtype : OK    hint(input %0 %1 %2)
-relation Subtype_sub_ok': context typeidx strtype |- heaptype : OK hint(input %0 %1 %2 %3)
+relation Subtype_sub_ok': context typeidx comptype |- typeuse : OK hint(input %0 %1 %2 %3)
 relation Rectype_ok: context |- rectype : context           hint(input %0 %1)
 relation Memtype_ok: context |- memtype : OK    hint(input %0 %1)
 relation Globaltype_ok: context |- globaltype : OK  hint(input %0 %1)
@@ -37,7 +37,7 @@ rule Heaptype_ok/abs:
         FuncHT, NoFuncHT, ExnHT, NoExnHT, ExternHT, NoExternHT, BotHT ]
 
 rule Heaptype_ok/typeuse:
-  C_0 |- VarHT (StatX x) : OK
+  C_0 |- UseHT (Idx x) : OK
   -- if $(x >= 0) /\ $(x < |C_0.TYPES|)
 
 rule Reftype_ok:
@@ -70,8 +70,8 @@ rule Globaltype_ok:
   -- Valtype_ok: C_0 |- t : OK
 
 rule Tagtype_ok:
-  C_0 |- TagT dt : OK
-  -- if FuncT _ eps = $functype_of_strtype($expanddt(dt))
+  C_0 |- TagT (Def dt) : OK
+  -- if FuncT _ eps = $functype_of_comptype($expanddt(dt))
 
 rule Limits_ok/without-max:
   C_0 range |- { MIN u64, MAX eps } : OK
@@ -107,7 +107,7 @@ rule Storagetype_ok/val:
 
 rule Storagetype_ok/pack:
   C_0 |- PackStorageT pt : OK
-  -- if pt <- [ I8, I16 ]
+  -- if pt <- [ I8T, I16T ]
 
 rule Fieldtype_ok:
   C_0 |- FieldT mut zt : OK
@@ -122,33 +122,34 @@ rule Arraytype_ok:
   -- Fieldtype_ok: C_0 |- yt : OK
 
 rule Strtype_ok/struct:
-  C_0 |- DefStructT strctt : OK
+  C_0 |- strctt : OK
   -- Structtype_ok: C_0 |- strctt : OK
 
 rule Strtype_ok/array:
-  C_0 |- DefArrayT arrt : OK
+  C_0 |- arrt : OK
   -- Arraytype_ok: C_0 |- arrt : OK
 
 rule Strtype_ok/func:
-  C_0 |- DefFuncT ft : OK
+  C_0 |- ft : OK
   -- Functype_ok: C_0 |- ft : OK
 
 rule Subtype_ok:
   C_0 |- subtype : OK
-  -- if SubT fin ht* strt = subtype
-  -- if $(|ht*| <= 1)
-  -- (Heaptype_ok: C_0 |- ht : OK)*
-  -- Strtype_ok: C_0 |- strt : OK
+  -- if SubT fin tu* ct = subtype
+  -- if $(|tu*| <= 1)
+  -- (Heaptype_ok: C_0 |- UseHT tu : OK)*
+  -- Strtype_ok: C_0 |- ct : OK
 
 rule Subtype_sub_ok:
   C_0 x |- subtype : OK
-  -- if SubT fin ht* strt = subtype
-  -- (Subtype_sub_ok': C_0 x strt |- ht : OK)*
+  -- if SubT fin tu* ct = subtype
+  -- (Subtype_sub_ok': C_0 x ct |- tu : OK)*
 
 rule Subtype_sub_ok':
-  C_0 x strt |- VarHT (StatX x') : OK
-  -- if SubT fin _ strt' = $unrolldt(C_0.TYPES[x'])
-  -- if $(x' < x) /\ (fin = NoFinal) /\ $match_strtype(C_0.TYPES, strt, strt')
+  C_0 x ct |- tu : OK
+  -- if x' = $idx_of_typeuse(tu)
+  -- if SubT fin _ ct' = $unrolldt(C_0.TYPES[x'])
+  -- if $(x' < x) /\ (fin = NoFinal) /\ $match_comptype(C_0.TYPES, ct, ct')
 
 ;; Rolled types are closed over the earlier (already closed) context types
 ;; before they enter the context, as check_rectype in the reference
@@ -166,15 +167,15 @@ rule Rectype_ok:
 
 dec $array_type(context, typeidx) : arraytype
 def $array_type(C, x) = arrt
-  -- if DefArrayT arrt = $expanddt(C.TYPES[x])
+  -- if arrt = $expanddt(C.TYPES[x])
 
 dec $struct_type(context, typeidx) : structtype
 def $struct_type(C, x) = strctt
-  -- if DefStructT strctt = $expanddt(C.TYPES[x])
+  -- if strctt = $expanddt(C.TYPES[x])
 
 dec $func_type(context, typeidx) : functype
 def $func_type(C, x) = ft
-  -- if DefFuncT ft = $expanddt(C.TYPES[x])
+  -- if ft = $expanddt(C.TYPES[x])
 
 rule Blocktype_ok/valblocktype.none:
   C_0 |- ValBlockType eps : InstrT eps eps eps
@@ -191,14 +192,14 @@ relation Catch_ok: context resulttype |- catch : OK   hint(input %0 %1 %2)
 
 rule Catch_ok/catch:
   C_0 t* |- Catch x y : OK
-  -- if TagT dt = C_0.TAGS[x]
-  -- if FuncT t_1* t_2* = $functype_of_strtype($expanddt(dt))
+  -- if TagT tu = C_0.TAGS[x]
+  -- if FuncT t_1* t_2* = $functype_of_comptype($expanddt($deftype_of_typeuse(tu)))
   -- if $match_resulttype(C_0.TYPES, t_1*, C_0.LABELS[y])
 
 rule Catch_ok/catch_ref:
   C_0 t* |- CatchRef x y : OK
-  -- if TagT dt = C_0.TAGS[x]
-  -- if FuncT t_1* t_2* = $functype_of_strtype($expanddt(dt))
+  -- if TagT tu = C_0.TAGS[x]
+  -- if FuncT t_1* t_2* = $functype_of_comptype($expanddt($deftype_of_typeuse(tu)))
   -- if $match_resulttype(C_0.TYPES, t_1* ++ [RefT (NoNull ExnHT)], C_0.LABELS[y])
 
 rule Catch_ok/catch_all:

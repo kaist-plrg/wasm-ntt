@@ -9,11 +9,12 @@ syntax final = Final | NoFinal
 syntax limits = {MIN u64, MAX u64?}
 syntax range = u64
 
-syntax typevar hint(concrete "typevarConcrete") =
-  | StatX typeidx | RecX nat
+syntax deftype
+syntax typeuse hint(concrete "typeuseConcrete") =
+  | Idx typeidx | Rec nat | Def deftype
 
-syntax typevarConcrete =
-  | StatX typeidx
+syntax typeuseConcrete =
+  | Idx typeidx
 
 syntax addrtype =
   | I32AT | I64AT
@@ -24,22 +25,19 @@ syntax numtype =
 syntax vectype =
   | V128T
 
-syntax deftype
-syntax heaptypeVar = VarHT typevar
 syntax heaptype hint(concrete "heaptypeConcrete") =
   | AnyHT | NoneHT | EqHT | I31HT | StructHT | ArrayHT
   | FuncHT | NoFuncHT
   | ExnHT | NoExnHT
   | ExternHT | NoExternHT
-  | heaptypeVar
-  | DefHT deftype
+  | UseHT typeuse
   | BotHT
 syntax heaptypeConcrete =
   | AnyHT | NoneHT | EqHT | I31HT | StructHT | ArrayHT
   | FuncHT | NoFuncHT
   | ExnHT | NoExnHT
   | ExternHT | NoExternHT
-  | heaptypeVar
+  | UseHT typeuse
 
 syntax reftype = null heaptype
 
@@ -53,14 +51,15 @@ syntax resulttype = valtype*
 
 syntax instrtype = InstrT resulttype resulttype localidx*
 
-syntax packtype = I8 | I16 | I32 | I64
-syntax extension = SX | ZX
-
+syntax sx = S | U
+syntax packsize = Pack8 | Pack16 | Pack32 | Pack64
 syntax packshape = Pack8x8 | Pack16x4 | Pack32x2
-syntax vextension =
-  | ExtLane packshape extension
+syntax vext =
+  | ExtLane packshape sx
   | ExtSplat
   | ExtZero
+
+syntax packtype = I8T | I16T
 
 syntax storagetype =
   | ValStorageT valtype
@@ -74,35 +73,33 @@ syntax arraytype = ArrayT fieldtype
 
 syntax functype = FuncT resulttype resulttype
 
-syntax strtype =
-  | DefStructT structtype
-  | DefArrayT arraytype
-  | DefFuncT functype
+syntax comptype =
+  | structtype
+  | arraytype
+  | functype
 
-syntax subtype hint(concrete "subtypeConcrete") = SubT final heaptype* strtype
-syntax subtypeConcrete = SubT final heaptypeVar* strtype
+syntax subtype = SubT final typeuse* comptype
 syntax rectype
 syntax rectype = RecT subtype*
-syntax deftype hint(concrete "deftypeConcrete") = DefT rectype n
-syntax deftypeConcrete = typevar
+syntax deftype = DefT rectype n
 
-syntax tabletype = TableT addrtype limits reftype
-syntax memtype = MemoryT addrtype limits
+syntax tagtype = TagT typeuse
 syntax globaltype = GlobalT mut valtype
-syntax tagtype = TagT deftype
+syntax memtype = MemoryT addrtype limits
+syntax tabletype = TableT addrtype limits reftype
 syntax localtype = LocalT init valtype
 syntax elemtype = reftype
 syntax datatype = OK
 
 syntax externtype =
-  | ExtFunct deftype
-  | ExtTableT tabletype
-  | ExtMemoryT memtype
-  | ExtGlobalT globaltype
   | ExtTagT tagtype
+  | ExtGlobalT globaltype
+  | ExtMemoryT memtype
+  | ExtTableT tabletype
+  | ExtFunct typeuse
 
-syntax exporttype = ExportT externtype name
-syntax importtype = ImportT externtype name name
+syntax exporttype = ExportT name externtype
+syntax importtype = ImportT name name externtype
 syntax moduletype = ModuleT importtype* exporttype*
 
 syntax Inn = I32 | I64
@@ -137,7 +134,7 @@ var rt : reftype
 var rect : rectype
 var st : subtype
 var strctt : structtype
-var strt : strtype
+var ct : comptype
 var tt : tabletype
 var vt : vectype
 var xt : externtype
@@ -145,46 +142,47 @@ var yt : fieldtype
 var zt : storagetype
 var rest : resulttype
 
-var tv : typevar
+var tu : typeuse
 
 ;; Substitution
 
-dec $subst_rectype<X>(X, def $s(typevar, X) : heaptype, rectype) : rectype
-dec $subst_subtype<X>(X, def $s(typevar, X) : heaptype, subtype) : subtype
-dec $subst_heaptype<X>(X, def $s(typevar, X) : heaptype, heaptype) : heaptype
-dec $subst_strtype<X>(X, def $s(typevar, X) : heaptype, strtype) : strtype
-dec $subst_structtype<X>(X, def $s(typevar, X) : heaptype, structtype) : structtype
-dec $subst_arraytype<X>(X, def $s(typevar, X) : heaptype, arraytype) : arraytype
-dec $subst_functype<X>(X, def $s(typevar, X) : heaptype, functype) : functype
-dec $subst_resulttype<X>(X, def $s(typevar, X) : heaptype, resulttype) : resulttype
-dec $subst_valtype<X>(X, def $s(typevar, X) : heaptype, valtype) : valtype
-dec $subst_reftype<X>(X, def $s(typevar, X) : heaptype, reftype) : reftype
-dec $subst_storagetype<X>(X, def $s(typevar, X) : heaptype, storagetype) : storagetype
-dec $subst_fieldtype<X>(X, def $s(typevar, X) : heaptype, fieldtype) : fieldtype
-dec $subst_deftype<X>(X, def $s(typevar, X) : heaptype, deftype) : deftype
+dec $subst_rectype<X>(X, def $s(typeuse, X) : typeuse, rectype) : rectype
+dec $subst_subtype<X>(X, def $s(typeuse, X) : typeuse, subtype) : subtype
+dec $subst_typeuse<X>(X, def $s(typeuse, X) : typeuse, typeuse) : typeuse
+dec $subst_heaptype<X>(X, def $s(typeuse, X) : typeuse, heaptype) : heaptype
+dec $subst_comptype<X>(X, def $s(typeuse, X) : typeuse, comptype) : comptype
+dec $subst_structtype<X>(X, def $s(typeuse, X) : typeuse, structtype) : structtype
+dec $subst_arraytype<X>(X, def $s(typeuse, X) : typeuse, arraytype) : arraytype
+dec $subst_functype<X>(X, def $s(typeuse, X) : typeuse, functype) : functype
+dec $subst_resulttype<X>(X, def $s(typeuse, X) : typeuse, resulttype) : resulttype
+dec $subst_valtype<X>(X, def $s(typeuse, X) : typeuse, valtype) : valtype
+dec $subst_reftype<X>(X, def $s(typeuse, X) : typeuse, reftype) : reftype
+dec $subst_storagetype<X>(X, def $s(typeuse, X) : typeuse, storagetype) : storagetype
+dec $subst_fieldtype<X>(X, def $s(typeuse, X) : typeuse, fieldtype) : fieldtype
+dec $subst_deftype<X>(X, def $s(typeuse, X) : typeuse, deftype) : deftype
 
-dec $s_roll(typevar, (typeidx, typeidx)) : heaptype
-def $s_roll(tv, (x, y)) = VarHT (RecX x'')
-  -- if tv = StatX x'
+dec $s_roll(typeuse, (typeidx, typeidx)) : typeuse
+def $s_roll(tu, (x, y)) = Rec x''
+  -- if tu = Idx x'
   -- if $(x <= x') /\ $(x' < y)
   -- if x'' = $(x' - x)
-def $s_roll(tv, (x, y)) = VarHT tv
+def $s_roll(tu, (x, y)) = tu
   -- otherwise
 
-dec $s_unroll(typevar, rectype) : heaptype
-def $s_unroll(tv, rect) = DefHT (DefT rect n)
-  -- if tv = RecX n
-def $s_unroll(tv, rect) = VarHT tv
+dec $s_unroll(typeuse, rectype) : typeuse
+def $s_unroll(tu, rect) = Def (DefT rect n)
+  -- if tu = Rec n
+def $s_unroll(tu, rect) = tu
   -- otherwise
 
 def $subst_rectype<X>(X, def $s, rect) = RecT st'*
   -- if RecT st* = rect
   -- if (st' = $subst_subtype<X>(X, def $s, st))*
 
-def $subst_subtype<X>(X, def $s, st) = SubT fin ht'* strt'
-  -- if SubT fin ht* strt = st
-  -- if (ht' = $subst_heaptype<X>(X, def $s, ht))*
-  -- if strt' = $subst_strtype<X>(X, def $s, strt)
+def $subst_subtype<X>(X, def $s, st) = SubT fin tu'* ct'
+  -- if SubT fin tu* ct = st
+  -- if (tu' = $subst_typeuse<X>(X, def $s, tu))*
+  -- if ct' = $subst_comptype<X>(X, def $s, ct)
 
 def $subst_heaptype<X>(X, def $s, ht) = ht
   -- if ht = AnyHT \/ ht = NoneHT \/ ht = EqHT \/
@@ -192,19 +190,23 @@ def $subst_heaptype<X>(X, def $s, ht) = ht
         ht = FuncHT \/ ht = NoFuncHT \/ ht = ExnHT \/
         ht = NoExnHT \/ ht = ExternHT \/ ht = NoExternHT \/
         ht = BotHT
-def $subst_heaptype<X>(X, def $s, ht) = $s(tv, X)
-  -- if ht = VarHT tv
-def $subst_heaptype<X>(X, def $s, ht) = DefHT dt
-  -- if ht = DefHT dt
+def $subst_heaptype<X>(X, def $s, ht) = UseHT tu'
+  -- if ht = UseHT tu
+  -- if tu' = $subst_typeuse<X>(X, def $s, tu)
 
-def $subst_strtype<X>(X, def $s, strt) = DefStructT structtype'
-  -- if strt = DefStructT structtype
+def $subst_typeuse<X>(X, def $s, tu) = Def dt
+  -- if tu = Def dt
+def $subst_typeuse<X>(X, def $s, tu) = $s(tu, X)
+  -- otherwise
+
+def $subst_comptype<X>(X, def $s, ct) = structtype'
+  -- if ct = structtype
   -- if structtype' = $subst_structtype<X>(X, def $s, structtype)
-def $subst_strtype<X>(X, def $s, strt) = DefArrayT arraytype'
-  -- if strt = DefArrayT arraytype
+def $subst_comptype<X>(X, def $s, ct) = arraytype'
+  -- if ct = arraytype
   -- if arraytype' = $subst_arraytype<X>(X, def $s, arraytype)
-def $subst_strtype<X>(X, def $s, strt) = DefFuncT functype'
-  -- if strt = DefFuncT functype
+def $subst_comptype<X>(X, def $s, ct) = functype'
+  -- if ct = functype
   -- if functype' = $subst_functype<X>(X, def $s, functype)
 
 def $subst_storagetype<X>(X, def $s, ValStorageT t) = ValStorageT t'
@@ -249,7 +251,7 @@ dec $rollrt(typeidx, rectype) : rectype
 dec $unrollrt(rectype) : rectype
 dec $rolldt(typeidx, rectype) : deftype*
 dec $unrolldt(deftype) : subtype
-dec $expanddt(deftype) : strtype
+dec $expanddt(deftype) : comptype
 
 def $rollrt(x, rect) = $subst_rectype<(nat, nat)>((x, y), def $s_roll, rect)
   -- if RecT st* = rect
@@ -271,15 +273,21 @@ def $unrolldt(dt) = st*[n]
   -- if DefT rect n = dt
   -- if RecT st* = $unrollrt(rect)
 
-def $expanddt(dt) = strt
-  -- if SubT _ _ strt = $unrolldt(dt)
+def $expanddt(dt) = ct
+  -- if SubT _ _ ct = $unrolldt(dt)
 
 dec $numtype_of_addrtype(addrtype) : numtype
 def $numtype_of_addrtype(I32AT) = I32T
 def $numtype_of_addrtype(I64AT) = I64T
 
-dec $functype_of_strtype(strtype) : functype
-def $functype_of_strtype(DefFuncT ft) = ft
+dec $idx_of_typeuse(typeuse) : typeidx
+def $idx_of_typeuse(Idx x) = x
+
+dec $deftype_of_typeuse(typeuse) : deftype
+def $deftype_of_typeuse(Def dt) = dt
+
+dec $functype_of_comptype(comptype) : functype
+def $functype_of_comptype(ft) = ft
 
 dec $min_addrtype(addrtype, addrtype) : addrtype
 def $min_addrtype(at_1, at_2) = I64AT
@@ -295,11 +303,11 @@ def $num_size(nt) = 8
 dec $vec_size(vectype) : int
 def $vec_size(V128T) = 16
 
-dec $pack_size(packtype) : int
-def $pack_size(I8) = 1
-def $pack_size(I16) = 2
-def $pack_size(I32) = 4
-def $pack_size(I64) = 8
+dec $packed_size(packsize) : int
+def $packed_size(Pack8) = 1
+def $packed_size(Pack16) = 2
+def $packed_size(Pack32) = 4
+def $packed_size(Pack64) = 8
 
 dec $unpacked_storage_type(storagetype) : valtype
 def $unpacked_storage_type(ValStorageT t) = t

@@ -162,7 +162,7 @@ rule Step/frame-return-invoke:
     ((ReturningInvoke v_return* fa) :: adm_inner*)) :: adm*) |-
     (STO, fr, v_all*, (Invoke fa) :: adm*)
   -- if fi = STO.FUNCS[fa]
-  -- if DefFuncT (FuncT t_arg* t_result*) = $expanddt(fi.TYPE)
+  -- if FuncT t_arg* t_result* = $expanddt(fi.TYPE)
   -- if v_arg* = $take_<value>(v_return*, |t_arg*|)
   -- if v_all* = v_arg* ++ v*
 
@@ -270,7 +270,7 @@ def $refs_of_values((RefV r) :: v*) = r :: $refs_of_values(v*)
 dec $pack_field(storagetype, value) : fieldval
 dec $pack_fields(fieldtype*, value*) : fieldval*
 dec $unpack_field(fieldval) : value
-dec $unpack_field_ext(fieldval, extension) : value
+dec $unpack_field_ext(fieldval, sx) : value
 dec $some_values(value*) : (value?)*
 dec $default_locals(moduleinst, local*) : (value?)*
 dec $default_field_values(fieldtype*) : value*
@@ -281,17 +281,17 @@ dec $fieldvals_of_refs(storagetype, refval*) : fieldval*
 dec $ref_eq(refval, refval) : nat
 
 def $pack_field(ValStorageT _, v) = FieldValue v
-def $pack_field(PackStorageT I8, NumV (I32 n)) = PackedField I8 $byte_of_i32(n)
-def $pack_field(PackStorageT I16, NumV (I32 n)) = PackedField I16 $i32_of_bytes($bytes_of_i32(n)[0:2])
+def $pack_field(PackStorageT I8T, NumV (I32 n)) = PackedField I8T $byte_of_i32(n)
+def $pack_field(PackStorageT I16T, NumV (I32 n)) = PackedField I16T $i32_of_bytes($bytes_of_i32(n)[0:2])
 
 def $unpack_field(FieldValue v) = v
 def $unpack_field(PackedField pt n) = NumV (I32 n)
 
-def $unpack_field_ext(FieldValue v, extension) = v
-def $unpack_field_ext(PackedField I8 n, ZX) = NumV (I32 n)
-def $unpack_field_ext(PackedField I16 n, ZX) = NumV (I32 n)
-def $unpack_field_ext(PackedField I8 n, SX) = NumV (I32 $i32_extend_i8_s(n))
-def $unpack_field_ext(PackedField I16 n, SX) = NumV (I32 $i32_extend_i16_s(n))
+def $unpack_field_ext(FieldValue v, sx) = v
+def $unpack_field_ext(PackedField I8T n, U) = NumV (I32 n)
+def $unpack_field_ext(PackedField I16T n, U) = NumV (I32 n)
+def $unpack_field_ext(PackedField I8T n, S) = NumV (I32 $i32_extend_i8_s(n))
+def $unpack_field_ext(PackedField I16T n, S) = NumV (I32 $i32_extend_i16_s(n))
 
 def $pack_fields(eps, eps) = eps
 def $pack_fields((FieldT mut zt) :: yt*, v_1 :: v*) =
@@ -301,7 +301,7 @@ def $some_values(eps) = eps
 def $some_values(v_1 :: v*) = v_1 :: $some_values(v*)
 
 def $default_locals(moduleinst, eps) = eps
-def $default_locals(moduleinst, { LTYPE t } :: local*) =
+def $default_locals(moduleinst, (Local t) :: local*) =
   $default_value($inst_valtype(moduleinst, t)) :: $default_locals(moduleinst, local*)
 
 def $default_field_values(eps) = eps
@@ -309,18 +309,16 @@ def $default_field_values((FieldT mut zt) :: yt*) =
   v_1 :: $default_field_values(yt*)
   -- if v_1 = $default_value($unpacked_storage_type(zt))
 
-def $storage_size_nat(PackStorageT I8) = 1
-def $storage_size_nat(PackStorageT I16) = 2
-def $storage_size_nat(PackStorageT I32) = 4
-def $storage_size_nat(PackStorageT I64) = 8
+def $storage_size_nat(PackStorageT I8T) = 1
+def $storage_size_nat(PackStorageT I16T) = 2
 def $storage_size_nat(ValStorageT (NumT I32T)) = 4
 def $storage_size_nat(ValStorageT (NumT I64T)) = 8
 def $storage_size_nat(ValStorageT (NumT F32T)) = 4
 def $storage_size_nat(ValStorageT (NumT F64T)) = 8
 def $storage_size_nat(ValStorageT (VecT V128T)) = 16
 
-def $fieldval_of_storage_bytes(PackStorageT I8, b*) = PackedField I8 b*[0]
-def $fieldval_of_storage_bytes(PackStorageT I16, b*) = PackedField I16 $i32_of_bytes(b*)
+def $fieldval_of_storage_bytes(PackStorageT I8T, b*) = PackedField I8T b*[0]
+def $fieldval_of_storage_bytes(PackStorageT I16T, b*) = PackedField I16T $i32_of_bytes(b*)
 def $fieldval_of_storage_bytes(ValStorageT (NumT I32T), b*) =
   FieldValue (NumV (I32 $i32_of_bytes(b*)))
 def $fieldval_of_storage_bytes(ValStorageT (NumT I64T), b*) =
@@ -346,8 +344,6 @@ def $fieldvals_of_refs(zt, eps) = eps
 def $fieldvals_of_refs(zt, r_1 :: r_t*) =
   $pack_field(zt, RefV r_1) :: $fieldvals_of_refs(zt, r_t*)
 
-def $ref_eq(NullRef ht_1, NullRef ht_2) = 1
-  -- if ht_1 =/= ht_2
 def $ref_eq(r, r) = 1
 def $ref_eq(r_1, r_2) = 0
   -- otherwise
@@ -360,12 +356,12 @@ dec $block_outer_stack(value*, nat) : value*
 def $block_result_arity(moduleinst, ValBlockType eps) = 0
 def $block_result_arity(moduleinst, ValBlockType t) = 1
 def $block_result_arity(moduleinst, VarBlockType x) = |t_2*|
-  -- if DefFuncT (FuncT t_1* t_2*) = $expanddt(moduleinst.TYPES[x])
+  -- if FuncT t_1* t_2* = $expanddt(moduleinst.TYPES[x])
 
 def $block_param_arity(moduleinst, ValBlockType eps) = 0
 def $block_param_arity(moduleinst, ValBlockType t) = 0
 def $block_param_arity(moduleinst, VarBlockType x) = |t_1*|
-  -- if DefFuncT (FuncT t_1* t_2*) = $expanddt(moduleinst.TYPES[x])
+  -- if FuncT t_1* t_2* = $expanddt(moduleinst.TYPES[x])
 
 def $block_input_stack(v*, n) = $take_<value>(v*, n)
 def $block_outer_stack(v*, n) = v_rest*
@@ -431,7 +427,7 @@ rule Step_plain_instr/br-table-out:
   -- if $(i >= |l*|)
 
 rule Step_plain_instr/br-on-null-null:
-  STO fr ((RefV (NullRef ht)) :: v*) |- (BR_ON_NULL l) :
+  STO fr ((RefV NullRef) :: v*) |- (BR_ON_NULL l) :
     (STO, fr, v*, (Plain (BR l)) :: eps)
 
 rule Step_plain_instr/br-on-null-non-null:
@@ -440,7 +436,7 @@ rule Step_plain_instr/br-on-null-non-null:
   -- Ref_ok: STO |- r : NoNull ht
 
 rule Step_plain_instr/br-on-non-null-null:
-  STO fr ((RefV (NullRef ht)) :: v*) |- (BR_ON_NON_NULL l) :
+  STO fr ((RefV NullRef) :: v*) |- (BR_ON_NON_NULL l) :
     (STO, fr, v*, eps)
 
 rule Step_plain_instr/br-on-non-null-non-null:
@@ -488,7 +484,7 @@ rule Step_plain_instr/call:
   -- if fa = fr.MODULE.FUNCS[x]
 
 rule Step_plain_instr/call-ref-null:
-  STO fr ((RefV (NullRef ht)) :: v*) |- (CALL_REF x) :
+  STO fr ((RefV NullRef) :: v*) |- (CALL_REF x) :
     (STO, fr, v*, (Trapping) :: eps)
 
 rule Step_plain_instr/call-ref:
@@ -501,7 +497,7 @@ rule Step_plain_instr/call-indirect-null:
   -- if ta = fr.MODULE.TABLES[x]
   -- if i = $nat_of_num(num_i)
   -- if $(i < |STO.TABLES[ta].REFS|)
-  -- if NullRef ht = STO.TABLES[ta].REFS[i]
+  -- if NullRef = STO.TABLES[ta].REFS[i]
 
 rule Step_plain_instr/call-indirect:
   STO fr ((NumV num_i) :: v*) |- (CALL_INDIRECT x y) :
@@ -519,7 +515,7 @@ rule Step_plain_instr/return-call:
   -- if fa = fr.MODULE.FUNCS[x]
 
 rule Step_plain_instr/return-call-ref-null:
-  STO fr ((RefV (NullRef ht)) :: v*) |- (RETURN_CALL_REF x) :
+  STO fr ((RefV NullRef) :: v*) |- (RETURN_CALL_REF x) :
     (STO, fr, v*, (Trapping) :: eps)
 
 rule Step_plain_instr/return-call-ref:
@@ -532,7 +528,7 @@ rule Step_plain_instr/return-call-indirect-null:
   -- if ta = fr.MODULE.TABLES[x]
   -- if i = $nat_of_num(num_i)
   -- if $(i < |STO.TABLES[ta].REFS|)
-  -- if NullRef ht = STO.TABLES[ta].REFS[i]
+  -- if NullRef = STO.TABLES[ta].REFS[i]
 
 rule Step_plain_instr/return-call-indirect:
   STO fr ((NumV num_i) :: v*) |- (RETURN_CALL_INDIRECT x y) :
@@ -550,25 +546,25 @@ rule Step/invoke-ast:
       (Frame m fr_callee eps
         ((Label m eps eps adm_body*) :: eps)) :: adm*)
   -- if fi = STO.FUNCS[fa]
-  -- if AstFunc func = fi.CODE
-  -- if DefFuncT (FuncT t_arg* t_result*) = $expanddt(fi.TYPE)
+  -- if AstFunc (Func _ local* instr*) = fi.CODE
+  -- if FuncT t_arg* t_result* = $expanddt(fi.TYPE)
   -- if n = |t_arg*|
   -- if m = |t_result*|
   -- if v_arg_stack* = $take_<value>(v*, n)
   -- if v_arg* = $rev_<value>(v_arg_stack*)
   -- if v_rest* = $block_outer_stack(v*, n)
   -- if fr_callee = {
-      LOCALS ($some_values(v_arg*) ++ $default_locals(fi.MODULE, func.LOCALS)),
+      LOCALS ($some_values(v_arg*) ++ $default_locals(fi.MODULE, local*)),
       MODULE fi.MODULE
     }
-  -- if adm_body* = $plain_instrs(func.BODY)
+  -- if adm_body* = $plain_instrs(instr*)
 
 rule Step/invoke-host-no-result:
   (STO, fr, v*, (Invoke fa) :: adm*) |-
     (STO, fr, v_rest*, adm*)
   -- if fi = STO.FUNCS[fa]
   -- if HostFunc _ = fi.CODE
-  -- if DefFuncT (FuncT t_arg* eps) = $expanddt(fi.TYPE)
+  -- if FuncT t_arg* eps = $expanddt(fi.TYPE)
   -- if $(|t_arg*| <= |v*|)
   -- if v_rest* = $block_outer_stack(v*, |t_arg*|)
 
@@ -580,14 +576,14 @@ rule Step_plain_instr/throw:
   STO fr v* |- (THROW x) :
     (STO, fr, v_rest*, (Throwing ja v_throw*) :: eps)
   -- if ja = fr.MODULE.TAGS[x]
-  -- if TagT dtf = STO.TAGS[ja].TYPE
-  -- if DefFuncT (FuncT t_arg* eps) = $expanddt(dtf)
+  -- if TagT tu = STO.TAGS[ja].TYPE
+  -- if FuncT t_arg* eps = $expanddt($deftype_of_typeuse(tu))
   -- if n = |t_arg*|
   -- if v_throw* = $take_<value>(v*, n)
   -- if v_rest* = $block_outer_stack(v*, n)
 
 rule Step_plain_instr/throw-ref-null:
-  STO fr ((RefV (NullRef ht)) :: v*) |- THROW_REF :
+  STO fr ((RefV NullRef) :: v*) |- THROW_REF :
     (STO, fr, v*, (Trapping) :: eps)
 
 rule Step_plain_instr/throw-ref:
@@ -702,7 +698,7 @@ rule Invoke:
 rule Invoke_ok:
   STO fa v_arg* |- v_result* : STO'
   -- if fi = STO.FUNCS[fa]
-  -- if DefFuncT (FuncT t_arg* t_result*) = $expanddt(fi.TYPE)
+  -- if FuncT t_arg* t_result* = $expanddt(fi.TYPE)
   -- if |v_arg*| = |t_arg*|
   -- (Val_ok: STO |- v_arg : t_actual)*
   -- (if $match_valtype(eps, t_actual, t_arg))*
@@ -795,9 +791,59 @@ rule Step_plain_instr/memory-grow-i64:
   -- if pages = $(|STO.MEMS[ma].BYTES| / $page_size)
   -- if nsize = $nat_of_num(I64 i64)
   -- if newsize = $(pages + nsize)
+  -- if $(newsize <= 18446744073709551615)
+  -- if $(newsize <= 281474976710656)
+  -- if $(newsize <= 140737488355327)
+  -- if $(newsize * $page_size <= 4611686018427387903)
   -- if nbytes = $(nsize * $page_size)
   -- if STO_1 = STO[ .MEMS[ma].BYTES = STO.MEMS[ma].BYTES ++ $zero_bytes(nbytes) ]
   -- if STO' = STO_1[ .MEMS[ma].TYPE = MemoryT I64AT { MIN newsize, MAX eps } ]
+
+rule Step_plain_instr/memory-grow-i64-overflow-fail:
+  STO fr ((NumV (I64 i64)) :: v*) |- MEMORY.GROW x : (STO, fr, (NumV (I64 fail64)) :: v*, eps)
+  -- if ma = fr.MODULE.MEMS[x]
+  -- if MemoryT I64AT { MIN u64, MAX eps } = STO.MEMS[ma].TYPE
+  -- if pages = $(|STO.MEMS[ma].BYTES| / $page_size)
+  -- if nsize = $nat_of_num(I64 i64)
+  -- if newsize = $(pages + nsize)
+  -- if $(newsize > 18446744073709551615)
+  -- if fail64 = 18446744073709551615
+
+rule Step_plain_instr/memory-grow-i64-size-fail:
+  STO fr ((NumV (I64 i64)) :: v*) |- MEMORY.GROW x : (STO, fr, (NumV (I64 fail64)) :: v*, eps)
+  -- if ma = fr.MODULE.MEMS[x]
+  -- if MemoryT I64AT { MIN u64, MAX eps } = STO.MEMS[ma].TYPE
+  -- if pages = $(|STO.MEMS[ma].BYTES| / $page_size)
+  -- if nsize = $nat_of_num(I64 i64)
+  -- if newsize = $(pages + nsize)
+  -- if $(newsize <= 18446744073709551615)
+  -- if $(newsize > 281474976710656)
+  -- if fail64 = 18446744073709551615
+
+rule Step_plain_instr/memory-grow-i64-create-fail:
+  STO fr ((NumV (I64 i64)) :: v*) |- MEMORY.GROW x : (STO, fr, (NumV (I64 fail64)) :: v*, eps)
+  -- if ma = fr.MODULE.MEMS[x]
+  -- if MemoryT I64AT { MIN u64, MAX eps } = STO.MEMS[ma].TYPE
+  -- if pages = $(|STO.MEMS[ma].BYTES| / $page_size)
+  -- if nsize = $nat_of_num(I64 i64)
+  -- if newsize = $(pages + nsize)
+  -- if $(newsize <= 18446744073709551615)
+  -- if $(newsize <= 281474976710656)
+  -- if $(newsize > 140737488355327)
+  -- if fail64 = 18446744073709551615
+
+rule Step_plain_instr/memory-grow-i64-array-fail:
+  STO fr ((NumV (I64 i64)) :: v*) |- MEMORY.GROW x : (STO, fr, (NumV (I64 fail64)) :: v*, eps)
+  -- if ma = fr.MODULE.MEMS[x]
+  -- if MemoryT I64AT { MIN u64, MAX eps } = STO.MEMS[ma].TYPE
+  -- if pages = $(|STO.MEMS[ma].BYTES| / $page_size)
+  -- if nsize = $nat_of_num(I64 i64)
+  -- if newsize = $(pages + nsize)
+  -- if $(newsize <= 18446744073709551615)
+  -- if $(newsize <= 281474976710656)
+  -- if $(newsize <= 140737488355327)
+  -- if $(newsize * $page_size > 4611686018427387903)
+  -- if fail64 = 18446744073709551615
 
 rule Step_plain_instr/memory-grow-i64-bounded:
   STO fr ((NumV (I64 i64)) :: v*) |- MEMORY.GROW x : (STO', fr, (NumV (I64 pages)) :: v*, eps)
@@ -807,10 +853,37 @@ rule Step_plain_instr/memory-grow-i64-bounded:
   -- if pages = $(|STO.MEMS[ma].BYTES| / $page_size)
   -- if nsize = $nat_of_num(I64 i64)
   -- if newsize = $(pages + nsize)
+  -- if $(newsize <= 18446744073709551615)
+  -- if $(newsize <= 281474976710656)
   -- if $(newsize <= max)
+  -- if $(newsize <= 140737488355327)
+  -- if $(newsize * $page_size <= 4611686018427387903)
   -- if nbytes = $(nsize * $page_size)
   -- if STO_1 = STO[ .MEMS[ma].BYTES = STO.MEMS[ma].BYTES ++ $zero_bytes(nbytes) ]
   -- if STO' = STO_1[ .MEMS[ma].TYPE = MemoryT I64AT { MIN newsize, MAX u64_1 } ]
+
+rule Step_plain_instr/memory-grow-i64-bounded-overflow-fail:
+  STO fr ((NumV (I64 i64)) :: v*) |- MEMORY.GROW x : (STO, fr, (NumV (I64 fail64)) :: v*, eps)
+  -- if ma = fr.MODULE.MEMS[x]
+  -- if MemoryT I64AT { MIN u64, MAX u64_1 } = STO.MEMS[ma].TYPE
+  -- if max = $(u64_1)
+  -- if pages = $(|STO.MEMS[ma].BYTES| / $page_size)
+  -- if nsize = $nat_of_num(I64 i64)
+  -- if newsize = $(pages + nsize)
+  -- if $(newsize > 18446744073709551615)
+  -- if fail64 = 18446744073709551615
+
+rule Step_plain_instr/memory-grow-i64-bounded-size-fail:
+  STO fr ((NumV (I64 i64)) :: v*) |- MEMORY.GROW x : (STO, fr, (NumV (I64 fail64)) :: v*, eps)
+  -- if ma = fr.MODULE.MEMS[x]
+  -- if MemoryT I64AT { MIN u64, MAX u64_1 } = STO.MEMS[ma].TYPE
+  -- if max = $(u64_1)
+  -- if pages = $(|STO.MEMS[ma].BYTES| / $page_size)
+  -- if nsize = $nat_of_num(I64 i64)
+  -- if newsize = $(pages + nsize)
+  -- if $(newsize <= 18446744073709551615)
+  -- if $(newsize > 281474976710656)
+  -- if fail64 = 18446744073709551615
 
 rule Step_plain_instr/memory-grow-i64-bounded-fail:
   STO fr ((NumV (I64 i64)) :: v*) |- MEMORY.GROW x : (STO, fr, (NumV (I64 fail64)) :: v*, eps)
@@ -820,7 +893,38 @@ rule Step_plain_instr/memory-grow-i64-bounded-fail:
   -- if pages = $(|STO.MEMS[ma].BYTES| / $page_size)
   -- if nsize = $nat_of_num(I64 i64)
   -- if newsize = $(pages + nsize)
+  -- if $(newsize <= 18446744073709551615)
+  -- if $(newsize <= 281474976710656)
   -- if $(newsize > max)
+  -- if fail64 = 18446744073709551615
+
+rule Step_plain_instr/memory-grow-i64-bounded-create-fail:
+  STO fr ((NumV (I64 i64)) :: v*) |- MEMORY.GROW x : (STO, fr, (NumV (I64 fail64)) :: v*, eps)
+  -- if ma = fr.MODULE.MEMS[x]
+  -- if MemoryT I64AT { MIN u64, MAX u64_1 } = STO.MEMS[ma].TYPE
+  -- if max = $(u64_1)
+  -- if pages = $(|STO.MEMS[ma].BYTES| / $page_size)
+  -- if nsize = $nat_of_num(I64 i64)
+  -- if newsize = $(pages + nsize)
+  -- if $(newsize <= 18446744073709551615)
+  -- if $(newsize <= 281474976710656)
+  -- if $(newsize <= max)
+  -- if $(newsize > 140737488355327)
+  -- if fail64 = 18446744073709551615
+
+rule Step_plain_instr/memory-grow-i64-bounded-array-fail:
+  STO fr ((NumV (I64 i64)) :: v*) |- MEMORY.GROW x : (STO, fr, (NumV (I64 fail64)) :: v*, eps)
+  -- if ma = fr.MODULE.MEMS[x]
+  -- if MemoryT I64AT { MIN u64, MAX u64_1 } = STO.MEMS[ma].TYPE
+  -- if max = $(u64_1)
+  -- if pages = $(|STO.MEMS[ma].BYTES| / $page_size)
+  -- if nsize = $nat_of_num(I64 i64)
+  -- if newsize = $(pages + nsize)
+  -- if $(newsize <= 18446744073709551615)
+  -- if $(newsize <= 281474976710656)
+  -- if $(newsize <= max)
+  -- if $(newsize <= 140737488355327)
+  -- if $(newsize * $page_size > 4611686018427387903)
   -- if fail64 = 18446744073709551615
 
 ;; 4.6. Instructions (pg. 122)
@@ -844,8 +948,7 @@ rule Step_plain_instr/const:
 rule Step_plain_instr/vec:
   STO fr v* |- VEC.CONST vec : (STO, fr, (VecV vec) :: v*, eps)
 rule Step_plain_instr/ref-null:
-  STO fr v* |- REF.NULL ht : (STO, fr, (RefV (NullRef ht')) :: v*, eps)
-  -- if ht' = $inst_heaptype(fr.MODULE, ht)
+  STO fr v* |- REF.NULL ht : (STO, fr, (RefV NullRef) :: v*, eps)
 
 rule Step_plain_instr/ref-func:
   STO fr v* |- REF.FUNC x : (STO, fr, (RefV (FuncRef fr.MODULE.FUNCS[x])) :: v*, eps)
@@ -854,17 +957,17 @@ rule Step_plain_instr/ref-i31:
   -- if ni = $i31_of_i32(n)
 
 rule Step_plain_instr/i31-get-u:
-  STO fr ((RefV (I31Ref ni)) :: v*) |- I31.GET ZX : (STO, fr, (NumV (I32 ni)) :: v*, eps)
+  STO fr ((RefV (I31Ref ni)) :: v*) |- I31.GET U : (STO, fr, (NumV (I32 ni)) :: v*, eps)
 rule Step_plain_instr/i31-get-STO:
-  STO fr ((RefV (I31Ref ni)) :: v*) |- I31.GET SX : (STO, fr, (NumV (I32 n)) :: v*, eps)
+  STO fr ((RefV (I31Ref ni)) :: v*) |- I31.GET S : (STO, fr, (NumV (I32 n)) :: v*, eps)
   -- if n = $i31_get_s(ni)
 
 rule Step_plain_instr/i31-get-null:
-  STO fr ((RefV (NullRef ht)) :: v*) |- I31.GET extension :
+  STO fr ((RefV NullRef) :: v*) |- I31.GET sx :
     (STO, fr, v*, (Trapping) :: eps)
 
 rule Step_plain_instr/ref-is-null-true:
-  STO fr ((RefV (NullRef ht)) :: v*) |- REF.IS_NULL : (STO, fr, (NumV (I32 1)) :: v*, eps)
+  STO fr ((RefV NullRef) :: v*) |- REF.IS_NULL : (STO, fr, (NumV (I32 1)) :: v*, eps)
 rule Step_plain_instr/ref-is-null-false:
   STO fr ((RefV r) :: v*) |- REF.IS_NULL : (STO, fr, (NumV (I32 0)) :: v*, eps)
   -- Ref_ok: STO |- r : NoNull ht
@@ -874,7 +977,7 @@ rule Step_plain_instr/ref-as-non-null:
   -- Ref_ok: STO |- r : NoNull ht
 
 rule Step_plain_instr/ref-as-non-null-null:
-  STO fr ((RefV (NullRef ht)) :: v*) |- REF.AS_NON_NULL :
+  STO fr ((RefV NullRef) :: v*) |- REF.AS_NON_NULL :
     (STO, fr, v*, (Trapping) :: eps)
 
 rule Step_plain_instr/ref-eq:
@@ -900,11 +1003,11 @@ rule Step_plain_instr/ref-cast:
   -- if $match_reftype(fr.MODULE.TYPES, rtactual, rt_expect)
 
 rule Step_plain_instr/extern-internalize-null:
-  STO fr ((RefV (NullRef ht)) :: v*) |- EXTERN.CONVERT Internalize : (STO, fr, (RefV (NullRef NoneHT)) :: v*, eps)
+  STO fr ((RefV NullRef) :: v*) |- EXTERN.CONVERT Internalize : (STO, fr, (RefV NullRef) :: v*, eps)
 rule Step_plain_instr/extern-internalize:
   STO fr ((RefV (ExternRef r)) :: v*) |- EXTERN.CONVERT Internalize : (STO, fr, (RefV r) :: v*, eps)
 rule Step_plain_instr/extern-externalize-null:
-  STO fr ((RefV (NullRef ht)) :: v*) |- EXTERN.CONVERT Externalize : (STO, fr, (RefV (NullRef NoExternHT)) :: v*, eps)
+  STO fr ((RefV NullRef) :: v*) |- EXTERN.CONVERT Externalize : (STO, fr, (RefV NullRef) :: v*, eps)
 rule Step_plain_instr/extern-externalize:
   STO fr ((RefV r) :: v*) |- EXTERN.CONVERT Externalize : (STO, fr, (RefV (ExternRef r)) :: v*, eps)
   -- Ref_ok: STO |- r : NoNull ht
@@ -991,8 +1094,44 @@ rule Step_plain_instr/table-grow-i64-unbounded:
   -- if old = |STO.TABLES[ta].REFS|
   -- if nsize = $nat_of_num(I64 i64)
   -- if newsize = $(old + nsize)
+  -- if $(newsize <= 18446744073709551615)
+  -- if $(newsize <= 9223372036854775807)
+  -- if $(newsize <= 4611686018427387903)
   -- if STO_1 = STO[ .TABLES[ta].REFS = STO.TABLES[ta].REFS ++ $make_<refval>(r, nsize) ]
   -- if STO' = STO_1[ .TABLES[ta].TYPE = TableT I64AT { MIN newsize, MAX eps } rt ]
+
+rule Step_plain_instr/table-grow-i64-unbounded-overflow-fail:
+  STO fr ((NumV (I64 i64)) :: (RefV r) :: v*) |- TABLE.GROW x : (STO, fr, (NumV (I64 fail64)) :: v*, eps)
+  -- if ta = fr.MODULE.TABLES[x]
+  -- if TableT I64AT { MIN u64, MAX eps } rt = STO.TABLES[ta].TYPE
+  -- if old = |STO.TABLES[ta].REFS|
+  -- if nsize = $nat_of_num(I64 i64)
+  -- if newsize = $(old + nsize)
+  -- if $(newsize > 18446744073709551615)
+  -- if fail64 = 18446744073709551615
+
+rule Step_plain_instr/table-grow-i64-unbounded-create-fail:
+  STO fr ((NumV (I64 i64)) :: (RefV r) :: v*) |- TABLE.GROW x : (STO, fr, (NumV (I64 fail64)) :: v*, eps)
+  -- if ta = fr.MODULE.TABLES[x]
+  -- if TableT I64AT { MIN u64, MAX eps } rt = STO.TABLES[ta].TYPE
+  -- if old = |STO.TABLES[ta].REFS|
+  -- if nsize = $nat_of_num(I64 i64)
+  -- if newsize = $(old + nsize)
+  -- if $(newsize <= 18446744073709551615)
+  -- if $(newsize > 9223372036854775807)
+  -- if fail64 = 18446744073709551615
+
+rule Step_plain_instr/table-grow-i64-unbounded-array-fail:
+  STO fr ((NumV (I64 i64)) :: (RefV r) :: v*) |- TABLE.GROW x : (STO, fr, (NumV (I64 fail64)) :: v*, eps)
+  -- if ta = fr.MODULE.TABLES[x]
+  -- if TableT I64AT { MIN u64, MAX eps } rt = STO.TABLES[ta].TYPE
+  -- if old = |STO.TABLES[ta].REFS|
+  -- if nsize = $nat_of_num(I64 i64)
+  -- if newsize = $(old + nsize)
+  -- if $(newsize <= 18446744073709551615)
+  -- if $(newsize <= 9223372036854775807)
+  -- if $(newsize > 4611686018427387903)
+  -- if fail64 = 18446744073709551615
 
 rule Step_plain_instr/table-grow-i64-bounded:
   STO fr ((NumV (I64 i64)) :: (RefV r) :: v*) |- TABLE.GROW x : (STO', fr, (NumV (I64 old)) :: v*, eps)
@@ -1002,9 +1141,23 @@ rule Step_plain_instr/table-grow-i64-bounded:
   -- if max = $(u64_1)
   -- if nsize = $nat_of_num(I64 i64)
   -- if newsize = $(old + nsize)
+  -- if $(newsize <= 18446744073709551615)
   -- if $(newsize <= max)
+  -- if $(newsize <= 9223372036854775807)
+  -- if $(newsize <= 4611686018427387903)
   -- if STO_1 = STO[ .TABLES[ta].REFS = STO.TABLES[ta].REFS ++ $make_<refval>(r, nsize) ]
   -- if STO' = STO_1[ .TABLES[ta].TYPE = TableT I64AT { MIN newsize, MAX u64_1 } rt ]
+
+rule Step_plain_instr/table-grow-i64-bounded-overflow-fail:
+  STO fr ((NumV (I64 i64)) :: (RefV r) :: v*) |- TABLE.GROW x : (STO, fr, (NumV (I64 fail64)) :: v*, eps)
+  -- if ta = fr.MODULE.TABLES[x]
+  -- if TableT I64AT { MIN u64, MAX u64_1 } rt = STO.TABLES[ta].TYPE
+  -- if old = |STO.TABLES[ta].REFS|
+  -- if max = $(u64_1)
+  -- if nsize = $nat_of_num(I64 i64)
+  -- if newsize = $(old + nsize)
+  -- if $(newsize > 18446744073709551615)
+  -- if fail64 = 18446744073709551615
 
 rule Step_plain_instr/table-grow-i64-fail:
   STO fr ((NumV (I64 i64)) :: (RefV r) :: v*) |- TABLE.GROW x : (STO, fr, (NumV (I64 fail64)) :: v*, eps)
@@ -1014,7 +1167,35 @@ rule Step_plain_instr/table-grow-i64-fail:
   -- if max = $(u64_1)
   -- if nsize = $nat_of_num(I64 i64)
   -- if newsize = $(old + nsize)
+  -- if $(newsize <= 18446744073709551615)
   -- if $(newsize > max)
+  -- if fail64 = 18446744073709551615
+
+rule Step_plain_instr/table-grow-i64-bounded-create-fail:
+  STO fr ((NumV (I64 i64)) :: (RefV r) :: v*) |- TABLE.GROW x : (STO, fr, (NumV (I64 fail64)) :: v*, eps)
+  -- if ta = fr.MODULE.TABLES[x]
+  -- if TableT I64AT { MIN u64, MAX u64_1 } rt = STO.TABLES[ta].TYPE
+  -- if old = |STO.TABLES[ta].REFS|
+  -- if max = $(u64_1)
+  -- if nsize = $nat_of_num(I64 i64)
+  -- if newsize = $(old + nsize)
+  -- if $(newsize <= 18446744073709551615)
+  -- if $(newsize <= max)
+  -- if $(newsize > 9223372036854775807)
+  -- if fail64 = 18446744073709551615
+
+rule Step_plain_instr/table-grow-i64-bounded-array-fail:
+  STO fr ((NumV (I64 i64)) :: (RefV r) :: v*) |- TABLE.GROW x : (STO, fr, (NumV (I64 fail64)) :: v*, eps)
+  -- if ta = fr.MODULE.TABLES[x]
+  -- if TableT I64AT { MIN u64, MAX u64_1 } rt = STO.TABLES[ta].TYPE
+  -- if old = |STO.TABLES[ta].REFS|
+  -- if max = $(u64_1)
+  -- if nsize = $nat_of_num(I64 i64)
+  -- if newsize = $(old + nsize)
+  -- if $(newsize <= 18446744073709551615)
+  -- if $(newsize <= max)
+  -- if $(newsize <= 9223372036854775807)
+  -- if $(newsize > 4611686018427387903)
   -- if fail64 = 18446744073709551615
 
 rule Step_plain_instr/table-fill:
@@ -1065,7 +1246,7 @@ rule Step_plain_instr/memory-fill:
   -- if $(offset + n <= |STO.MEMS[ma].BYTES|)
   -- if byteval = $byte_of_i32(k)
   -- if b* = $repeat_byte(byteval, n)
-  -- if STO' = STO[ .MEMS[ma].BYTES = $replace_bytes(STO.MEMS[ma].BYTES, offset, b*) ]
+  -- if STO' = STO[ .MEMS[ma].BYTES[offset : n] = b* ]
 
 rule Step_plain_instr/memory-copy:
   STO fr ((NumV num_n) :: (NumV num_s) :: (NumV num_d) :: v*) |- MEMORY.COPY x y : (STO', fr, v*, eps)
@@ -1075,8 +1256,8 @@ rule Step_plain_instr/memory-copy:
   -- if offset = $nat_of_num(num_d)
   -- if src = $nat_of_num(num_s)
   -- if $(offset + n <= |STO.MEMS[ma].BYTES|) /\ $(src + n <= |STO.MEMS[ma'].BYTES|)
-  -- if b* = $slice_bytes(STO.MEMS[ma'].BYTES, src, n)
-  -- if STO' = STO[ .MEMS[ma].BYTES = $replace_bytes(STO.MEMS[ma].BYTES, offset, b*) ]
+  -- if b* = STO.MEMS[ma'].BYTES[src : n]
+  -- if STO' = STO[ .MEMS[ma].BYTES[offset : n] = b* ]
 
 rule Step_plain_instr/memory-init:
   STO fr ((NumV num_n) :: (NumV num_s) :: (NumV num_d) :: v*) |- MEMORY.INIT x y : (STO', fr, v*, eps)
@@ -1086,8 +1267,8 @@ rule Step_plain_instr/memory-init:
   -- if offset = $nat_of_num(num_d)
   -- if src = $nat_of_num(num_s)
   -- if $(offset + n <= |STO.MEMS[ma].BYTES|) /\ $(src + n <= |STO.DATAS[da].BYTES|)
-  -- if b* = $slice_bytes(STO.DATAS[da].BYTES, src, n)
-  -- if STO' = STO[ .MEMS[ma].BYTES = $replace_bytes(STO.MEMS[ma].BYTES, offset, b*) ]
+  -- if b* = STO.DATAS[da].BYTES[src : n]
+  -- if STO' = STO[ .MEMS[ma].BYTES[offset : n] = b* ]
 
 ;; Source calls are lowered to Invoke by Step_plain_instr above.
 
@@ -1177,7 +1358,7 @@ rule Step_plain_instr/vec-replace-generic:
 
 rule Step_plain_instr/struct-new-explicit:
   STO fr v* |- STRUCT.NEW x Explicit : (STO', fr, (RefV (StructRef a)) :: v_rest*, eps)
-  -- if DefStructT (StructT yt*) = $expanddt(fr.MODULE.TYPES[x])
+  -- if StructT yt* = $expanddt(fr.MODULE.TYPES[x])
   -- if n = |yt*|
   -- if v_taken* = $take_<value>(v*, n)
   -- if v_arg* = $rev_<value>(v_taken*)
@@ -1190,7 +1371,7 @@ rule Step_plain_instr/struct-new-explicit:
 
 rule Step_plain_instr/struct-new-implicit:
   STO fr v* |- STRUCT.NEW x Implicit : (STO', fr, (RefV (StructRef a)) :: v*, eps)
-  -- if DefStructT (StructT yt*) = $expanddt(fr.MODULE.TYPES[x])
+  -- if StructT yt* = $expanddt(fr.MODULE.TYPES[x])
   -- if v_arg* = $default_field_values(yt*)
   -- if fv* = $pack_fields(yt*, v_arg*)
   -- if si = { TYPE fr.MODULE.TYPES[x], FIELDS fv* }
@@ -1198,12 +1379,12 @@ rule Step_plain_instr/struct-new-implicit:
   -- if STO' = STO[ .STRUCTS = STO.STRUCTS ++ [si] ]
 
 rule Step_plain_instr/struct-get-some:
-  STO fr ((RefV (StructRef a)) :: v*) |- STRUCT.GET x y extension : (STO, fr, v_1 :: v*, eps)
+  STO fr ((RefV (StructRef a)) :: v*) |- STRUCT.GET x y sx : (STO, fr, v_1 :: v*, eps)
   -- if fv = STO.STRUCTS[a].FIELDS[y]
-  -- if v_1 = $unpack_field_ext(fv, extension)
+  -- if v_1 = $unpack_field_ext(fv, sx)
 
 rule Step_plain_instr/struct-get-some-null:
-  STO fr ((RefV (NullRef ht)) :: v*) |- STRUCT.GET x y extension :
+  STO fr ((RefV NullRef) :: v*) |- STRUCT.GET x y sx :
     (STO, fr, v*, (Trapping) :: eps)
 
 rule Step_plain_instr/struct-get-none:
@@ -1212,23 +1393,23 @@ rule Step_plain_instr/struct-get-none:
   -- if v_1 = $unpack_field(fv)
 
 rule Step_plain_instr/struct-get-none-null:
-  STO fr ((RefV (NullRef ht)) :: v*) |- STRUCT.GET x y eps :
+  STO fr ((RefV NullRef) :: v*) |- STRUCT.GET x y eps :
     (STO, fr, v*, (Trapping) :: eps)
 
 rule Step_plain_instr/struct-set:
   STO fr (v_1 :: (RefV (StructRef a)) :: v*) |- STRUCT.SET x y : (STO', fr, v*, eps)
-  -- if DefStructT (StructT yt*) = $expanddt(STO.STRUCTS[a].TYPE)
+  -- if StructT yt* = $expanddt(STO.STRUCTS[a].TYPE)
   -- if FieldT mut zt = yt*[y]
   -- if fv = $pack_field(zt, v_1)
   -- if STO' = STO[ .STRUCTS[a].FIELDS[y] = fv ]
 
 rule Step_plain_instr/struct-set-null:
-  STO fr (v_1 :: (RefV (NullRef ht)) :: v*) |- STRUCT.SET x y :
+  STO fr (v_1 :: (RefV NullRef) :: v*) |- STRUCT.SET x y :
     (STO, fr, v*, (Trapping) :: eps)
 
 rule Step_plain_instr/array-new-explicit:
   STO fr ((NumV (I32 n)) :: v_1 :: v*) |- ARRAY.NEW x Explicit : (STO', fr, (RefV (ArrayRef a)) :: v*, eps)
-  -- if DefArrayT (ArrayT (FieldT mut zt)) = $expanddt(fr.MODULE.TYPES[x])
+  -- if ArrayT (FieldT mut zt) = $expanddt(fr.MODULE.TYPES[x])
   -- if fv = $pack_field(zt, v_1)
   -- if ai = { TYPE fr.MODULE.TYPES[x], FIELDS $make_<fieldval>(fv, n) }
   -- if a = |STO.ARRAYS|
@@ -1236,7 +1417,7 @@ rule Step_plain_instr/array-new-explicit:
 
 rule Step_plain_instr/array-new-implicit:
   STO fr ((NumV (I32 n)) :: v*) |- ARRAY.NEW x Implicit : (STO', fr, (RefV (ArrayRef a)) :: v*, eps)
-  -- if DefArrayT (ArrayT (FieldT mut zt)) = $expanddt(fr.MODULE.TYPES[x])
+  -- if ArrayT (FieldT mut zt) = $expanddt(fr.MODULE.TYPES[x])
   -- if v_default = $default_value($unpacked_storage_type(zt))
   -- if fv = $pack_field(zt, v_default)
   -- if ai = { TYPE fr.MODULE.TYPES[x], FIELDS $make_<fieldval>(fv, n) }
@@ -1245,7 +1426,7 @@ rule Step_plain_instr/array-new-implicit:
 
 rule Step_plain_instr/array-new-fixed:
   STO fr v* |- ARRAY.NEW_FIXED x n : (STO', fr, (RefV (ArrayRef a)) :: v_rest*, eps)
-  -- if DefArrayT (ArrayT (FieldT mut zt)) = $expanddt(fr.MODULE.TYPES[x])
+  -- if ArrayT (FieldT mut zt) = $expanddt(fr.MODULE.TYPES[x])
   -- if v_taken* = $take_<value>(v*, n)
   -- if v_arg* = $rev_<value>(v_taken*)
   -- if nrest = $(|v*| - n)
@@ -1260,7 +1441,7 @@ rule Step_plain_instr/array-new-data:
   -- if da = fr.MODULE.DATAS[y]
   -- if offset = $nat_of_num(num_s)
   -- if n = $nat_of_num(num_n)
-  -- if DefArrayT (ArrayT (FieldT mut zt)) = $expanddt(fr.MODULE.TYPES[x])
+  -- if ArrayT (FieldT mut zt) = $expanddt(fr.MODULE.TYPES[x])
   -- if nsize = $storage_size_nat(zt)
   -- if nbytes = $(n * nsize)
   -- if $(offset + nbytes <= |STO.DATAS[da].BYTES|)
@@ -1275,7 +1456,7 @@ rule Step_plain_instr/array-new-elem:
   -- if offset = $nat_of_num(num_s)
   -- if n = $nat_of_num(num_n)
   -- if $(offset + n <= |STO.ELEMS[ea].REFS|)
-  -- if DefArrayT (ArrayT (FieldT mut zt)) = $expanddt(fr.MODULE.TYPES[x])
+  -- if ArrayT (FieldT mut zt) = $expanddt(fr.MODULE.TYPES[x])
   -- if r* = STO.ELEMS[ea].REFS[offset:n]
   -- if fv* = $fieldvals_of_refs(zt, r*)
   -- if ai = { TYPE fr.MODULE.TYPES[x], FIELDS fv* }
@@ -1283,14 +1464,14 @@ rule Step_plain_instr/array-new-elem:
   -- if STO' = STO[ .ARRAYS = STO.ARRAYS ++ [ai] ]
 
 rule Step_plain_instr/array-get-some:
-  STO fr ((NumV (I32 i)) :: (RefV (ArrayRef a)) :: v*) |- ARRAY.GET x extension : (STO, fr, v_1 :: v*, eps)
+  STO fr ((NumV (I32 i)) :: (RefV (ArrayRef a)) :: v*) |- ARRAY.GET x sx : (STO, fr, v_1 :: v*, eps)
   -- if $(i < |STO.ARRAYS[a].FIELDS|)
   -- if fv = STO.ARRAYS[a].FIELDS[i]
-  -- if v_1 = $unpack_field_ext(fv, extension)
+  -- if v_1 = $unpack_field_ext(fv, sx)
 
 rule Step_plain_instr/array-get-some-null:
-  STO fr ((NumV (I32 i)) :: (RefV (NullRef ht)) :: v*) |-
-    ARRAY.GET x extension : (STO, fr, v*, (Trapping) :: eps)
+  STO fr ((NumV (I32 i)) :: (RefV NullRef) :: v*) |-
+    ARRAY.GET x sx : (STO, fr, v*, (Trapping) :: eps)
 
 rule Step_plain_instr/array-get-none:
   STO fr ((NumV (I32 i)) :: (RefV (ArrayRef a)) :: v*) |- ARRAY.GET x eps : (STO, fr, v_1 :: v*, eps)
@@ -1299,18 +1480,18 @@ rule Step_plain_instr/array-get-none:
   -- if v_1 = $unpack_field(fv)
 
 rule Step_plain_instr/array-get-none-null:
-  STO fr ((NumV (I32 i)) :: (RefV (NullRef ht)) :: v*) |-
+  STO fr ((NumV (I32 i)) :: (RefV NullRef) :: v*) |-
     ARRAY.GET x eps : (STO, fr, v*, (Trapping) :: eps)
 
 rule Step_plain_instr/array-set:
   STO fr (v_1 :: (NumV (I32 i)) :: (RefV (ArrayRef a)) :: v*) |- ARRAY.SET x : (STO', fr, v*, eps)
-  -- if DefArrayT (ArrayT (FieldT mut zt)) = $expanddt(STO.ARRAYS[a].TYPE)
+  -- if ArrayT (FieldT mut zt) = $expanddt(STO.ARRAYS[a].TYPE)
   -- if $(i < |STO.ARRAYS[a].FIELDS|)
   -- if fv = $pack_field(zt, v_1)
   -- if STO' = STO[ .ARRAYS[a].FIELDS[i] = fv ]
 
 rule Step_plain_instr/array-set-null:
-  STO fr (v_1 :: (NumV (I32 i)) :: (RefV (NullRef ht)) :: v*) |-
+  STO fr (v_1 :: (NumV (I32 i)) :: (RefV NullRef) :: v*) |-
     ARRAY.SET x : (STO, fr, v*, (Trapping) :: eps)
 
 rule Step_plain_instr/array-len:
@@ -1318,7 +1499,7 @@ rule Step_plain_instr/array-len:
   -- if n = |STO.ARRAYS[a].FIELDS|
 
 rule Step_plain_instr/array-len-null:
-  STO fr ((RefV (NullRef ht)) :: v*) |- ARRAY.LEN :
+  STO fr ((RefV NullRef) :: v*) |- ARRAY.LEN :
     (STO, fr, v*, (Trapping) :: eps)
 
 rule Step_plain_instr/array-copy:
@@ -1332,14 +1513,14 @@ rule Step_plain_instr/array-copy:
 
 rule Step_plain_instr/array-copy-src-null:
   STO fr
-    ((NumV num_n) :: (NumV num_s) :: (RefV (NullRef ht)) ::
+    ((NumV num_n) :: (NumV num_s) :: (RefV NullRef) ::
       (NumV num_d) :: (RefV r) :: v*) |-
     ARRAY.COPY x y : (STO, fr, v*, (Trapping) :: eps)
 
 rule Step_plain_instr/array-copy-dst-null:
   STO fr
     ((NumV num_n) :: (NumV num_s) :: (RefV r) ::
-      (NumV num_d) :: (RefV (NullRef ht)) :: v*) |-
+      (NumV num_d) :: (RefV NullRef) :: v*) |-
     ARRAY.COPY x y : (STO, fr, v*, (Trapping) :: eps)
 
 rule Step_plain_instr/array-fill:
@@ -1347,14 +1528,14 @@ rule Step_plain_instr/array-fill:
   -- if n = $nat_of_num(num_n)
   -- if offset = $nat_of_num(num_i)
   -- if $(offset + n <= |STO.ARRAYS[a].FIELDS|)
-  -- if DefArrayT (ArrayT (FieldT mut zt)) = $expanddt(STO.ARRAYS[a].TYPE)
+  -- if ArrayT (FieldT mut zt) = $expanddt(STO.ARRAYS[a].TYPE)
   -- if fv = $pack_field(zt, v_1)
   -- if STO' = STO[ .ARRAYS[a].FIELDS = $replace_slice_<fieldval>(STO.ARRAYS[a].FIELDS, offset, $make_<fieldval>(fv, n)) ]
 
 rule Step_plain_instr/array-fill-null:
   STO fr
     ((NumV num_n) :: v_1 :: (NumV num_i) ::
-      (RefV (NullRef ht)) :: v*) |-
+      (RefV NullRef) :: v*) |-
     ARRAY.FILL x : (STO, fr, v*, (Trapping) :: eps)
 
 rule Step_plain_instr/array-init-data:
@@ -1363,7 +1544,7 @@ rule Step_plain_instr/array-init-data:
   -- if n = $nat_of_num(num_n)
   -- if src = $nat_of_num(num_s)
   -- if offset = $nat_of_num(num_i)
-  -- if DefArrayT (ArrayT (FieldT mut zt)) = $expanddt(STO.ARRAYS[a].TYPE)
+  -- if ArrayT (FieldT mut zt) = $expanddt(STO.ARRAYS[a].TYPE)
   -- if nsize = $storage_size_nat(zt)
   -- if nbytes = $(n * nsize)
   -- if $(src + nbytes <= |STO.DATAS[da].BYTES|) /\ $(offset + n <= |STO.ARRAYS[a].FIELDS|)
@@ -1373,7 +1554,7 @@ rule Step_plain_instr/array-init-data:
 rule Step_plain_instr/array-init-data-null:
   STO fr
     ((NumV num_n) :: (NumV num_s) :: (NumV num_i) ::
-      (RefV (NullRef ht)) :: v*) |-
+      (RefV NullRef) :: v*) |-
     ARRAY.INIT_DATA x y : (STO, fr, v*, (Trapping) :: eps)
 
 rule Step_plain_instr/array-init-elem:
@@ -1383,7 +1564,7 @@ rule Step_plain_instr/array-init-elem:
   -- if src = $nat_of_num(num_s)
   -- if offset = $nat_of_num(num_i)
   -- if $(src + n <= |STO.ELEMS[ea].REFS|) /\ $(offset + n <= |STO.ARRAYS[a].FIELDS|)
-  -- if DefArrayT (ArrayT (FieldT mut zt)) = $expanddt(STO.ARRAYS[a].TYPE)
+  -- if ArrayT (FieldT mut zt) = $expanddt(STO.ARRAYS[a].TYPE)
   -- if r* = STO.ELEMS[ea].REFS[src:n]
   -- if fv* = $fieldvals_of_refs(zt, r*)
   -- if STO' = STO[ .ARRAYS[a].FIELDS = $replace_slice_<fieldval>(STO.ARRAYS[a].FIELDS, offset, fv*) ]
@@ -1391,7 +1572,7 @@ rule Step_plain_instr/array-init-elem:
 rule Step_plain_instr/array-init-elem-null:
   STO fr
     ((NumV num_n) :: (NumV num_s) :: (NumV num_i) ::
-      (RefV (NullRef ht)) :: v*) |-
+      (RefV NullRef) :: v*) |-
     ARRAY.INIT_ELEM x y : (STO, fr, v*, (Trapping) :: eps)
 
 rule Step_plain_instr/load-num-generic:
@@ -1410,7 +1591,7 @@ rule Step_plain_instr/store-num-generic:
   -- if nsize = $storeop_size(sop)
   -- if $(addrval + nsize <= |STO.MEMS[ma].BYTES|)
   -- if b* = $eval_store_num(sop, num_2)
-  -- if STO' = STO[ .MEMS[ma].BYTES = $replace_bytes(STO.MEMS[ma].BYTES, addrval, b*) ]
+  -- if STO' = STO[ .MEMS[ma].BYTES[addrval : nsize] = b* ]
 
 rule Step_plain_instr/load-vec-generic:
   STO fr ((NumV num) :: v*) |- VEC.LOAD x vlop : (STO, fr, (VecV vec) :: v*, eps)
@@ -1428,22 +1609,22 @@ rule Step_plain_instr/store-vec-generic:
   -- if nsize = $vstoreop_size(vsop)
   -- if $(addrval + nsize <= |STO.MEMS[ma].BYTES|)
   -- if b* = $eval_store_vec(vsop, vec)
-  -- if STO' = STO[ .MEMS[ma].BYTES = $replace_bytes(STO.MEMS[ma].BYTES, addrval, b*) ]
+  -- if STO' = STO[ .MEMS[ma].BYTES[addrval : nsize] = b* ]
 
 rule Step_plain_instr/load-vec-lane-generic:
-  STO fr ((VecV vec_1) :: (NumV num) :: v*) |- VEC.LOAD_LANE x vlaneop int_1 : (STO, fr, (VecV vec_2) :: v*, eps)
+  STO fr ((VecV vec_1) :: (NumV num) :: v*) |- VEC.LOAD_LANE x vlaneop laneidx : (STO, fr, (VecV vec_2) :: v*, eps)
   -- if ma = fr.MODULE.MEMS[x]
   -- if addrval = $addr_plus_offset(num, vlaneop.OFFSET)
   -- if nsize = $vlaneop_size(vlaneop)
   -- if $(addrval + nsize <= |STO.MEMS[ma].BYTES|)
   -- if b* = STO.MEMS[ma].BYTES[addrval:nsize]
-  -- if vec_2 = $eval_load_vec_lane(vlaneop, int_1, b*, vec_1)
+  -- if vec_2 = $eval_load_vec_lane(vlaneop, laneidx, b*, vec_1)
 
 rule Step_plain_instr/store-vec-lane-generic:
-  STO fr ((VecV vec) :: (NumV num) :: v*) |- VEC.STORE_LANE x vlaneop int_1 : (STO', fr, v*, eps)
+  STO fr ((VecV vec) :: (NumV num) :: v*) |- VEC.STORE_LANE x vlaneop laneidx : (STO', fr, v*, eps)
   -- if ma = fr.MODULE.MEMS[x]
   -- if addrval = $addr_plus_offset(num, vlaneop.OFFSET)
   -- if nsize = $vlaneop_size(vlaneop)
   -- if $(addrval + nsize <= |STO.MEMS[ma].BYTES|)
-  -- if b* = $eval_store_vec_lane(vlaneop, int_1, vec)
-  -- if STO' = STO[ .MEMS[ma].BYTES = $replace_bytes(STO.MEMS[ma].BYTES, addrval, b*) ]
+  -- if b* = $eval_store_vec_lane(vlaneop, laneidx, vec)
+  -- if STO' = STO[ .MEMS[ma].BYTES[addrval : nsize] = b* ]

@@ -33,11 +33,11 @@ def $subst_all_tabletype(TableT at lim rt, dt*) =
 
 def $subst_all_memtype(mt, dt*) = mt
 
-def $subst_all_tagtype(TagT dt_0, dt*) =
-  TagT ($subst_all_deftype(dt_0, dt*))
+def $subst_all_tagtype(TagT (Def dt_0), dt*) =
+  TagT (Def ($subst_all_deftype(dt_0, dt*)))
 
-def $subst_all_externtype(ExtFunct dt_0, dt*) =
-  ExtFunct ($subst_all_deftype(dt_0, dt*))
+def $subst_all_externtype(ExtFunct (Def dt_0), dt*) =
+  ExtFunct (Def ($subst_all_deftype(dt_0, dt*)))
 def $subst_all_externtype(ExtTableT tt, dt*) =
   ExtTableT ($subst_all_tabletype(tt, dt*))
 def $subst_all_externtype(ExtMemoryT mt, dt*) =
@@ -102,10 +102,10 @@ def $match_tabletype(dt*, TableT at_1 lim_1 rt_1, TableT at_2 lim_2 rt_2) =
 def $match_memtype(dt*, MemoryT at_1 lim_1, MemoryT at_2 lim_2) =
   (at_1 = at_2) /\ $match_limits(lim_1, lim_2)
 
-def $match_tagtype(dt*, TagT dt_1, TagT dt_2) =
+def $match_tagtype(dt*, TagT (Def dt_1), TagT (Def dt_2)) =
   $match_deftype(dt*, dt_1, dt_2) /\ $match_deftype(dt*, dt_2, dt_1)
 
-def $match_externtype(dt*, ExtFunct dt_1, ExtFunct dt_2) =
+def $match_externtype(dt*, ExtFunct (Def dt_1), ExtFunct (Def dt_2)) =
   $match_deftype(dt*, dt_1, dt_2)
 def $match_externtype(dt*, ExtGlobalT gt_1, ExtGlobalT gt_2) =
   $match_globaltype(dt*, gt_1, gt_2)

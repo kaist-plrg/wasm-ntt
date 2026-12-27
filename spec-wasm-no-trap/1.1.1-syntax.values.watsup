@@ -50,9 +50,10 @@ syntax dataidx = idx
 syntax labelidx = idx
 syntax localidx = idx
 syntax fieldidx = idx
+syntax laneidx = nat
 
 syntax externidx =
-  | FUNC funcidx | GLOBAL globalidx | TABLE tableidx | MEM memidx | TAG tagidx
+  | TagX tagidx | GlobalX globalidx | MemoryX memidx | TableX tableidx | FuncX funcidx
 
 var x : idx
 var y : idx

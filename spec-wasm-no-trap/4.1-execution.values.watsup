@@ -10,16 +10,16 @@ def $default_value(NumT I64T) = NumV (I64 0)
 def $default_value(NumT F32T) = NumV (F32 (POS (SUBNORM 0)))
 def $default_value(NumT F64T) = NumV (F64 (POS (SUBNORM 0)))
 def $default_value(VecT V128T) = VecV (V128 0)
-def $default_value(RefT (Null ht)) = RefV (NullRef ht)
+def $default_value(RefT (Null _)) = RefV NullRef
 def $default_value(RefT (NoNull _)) = eps
 def $default_value(BotT) = eps
 
 ;; Bottom heap types, the type of a null reference
 
-dec $bot_of_str_type(strtype) : heaptype
-def $bot_of_str_type(DefStructT _) = NoneHT
-def $bot_of_str_type(DefArrayT _) = NoneHT
-def $bot_of_str_type(DefFuncT _) = NoFuncHT
+dec $bot_of_comptype(comptype) : heaptype
+def $bot_of_comptype(StructT _) = NoneHT
+def $bot_of_comptype(ArrayT _) = NoneHT
+def $bot_of_comptype(FuncT _ _) = NoFuncHT
 
 dec $bot_of_heap_type(heaptype) : heaptype
 def $bot_of_heap_type(ht) = NoneHT
@@ -30,7 +30,7 @@ def $bot_of_heap_type(ht) = NoExnHT
   -- if ht <- [ ExnHT, NoExnHT ]
 def $bot_of_heap_type(ht) = NoExternHT
   -- if ht <- [ ExternHT, NoExternHT ]
-def $bot_of_heap_type(DefHT dt') = $bot_of_str_type($expanddt(dt'))
+def $bot_of_heap_type(UseHT (Def dt')) = $bot_of_comptype($expanddt(dt'))
 
 ;; Value typing
 
@@ -59,19 +59,19 @@ rule Vec_ok/v128:
   STO |- V128 _ : V128T
 
 rule Ref_ok/null:
-  STO |- NullRef ht : Null $bot_of_heap_type(ht)
+  STO |- NullRef : Null BotHT
 
 rule Ref_ok/func:
-  STO |- FuncRef a : NoNull (DefHT STO.FUNCS[a].TYPE)
+  STO |- FuncRef a : NoNull (UseHT (Def STO.FUNCS[a].TYPE))
 
 rule Ref_ok/i31:
   STO |- I31Ref _ : NoNull I31HT
 
 rule Ref_ok/struct:
-  STO |- StructRef a : NoNull (DefHT STO.STRUCTS[a].TYPE)
+  STO |- StructRef a : NoNull (UseHT (Def STO.STRUCTS[a].TYPE))
 
 rule Ref_ok/array:
-  STO |- ArrayRef a : NoNull (DefHT STO.ARRAYS[a].TYPE)
+  STO |- ArrayRef a : NoNull (UseHT (Def STO.ARRAYS[a].TYPE))
 
 rule Ref_ok/exn:
   STO |- ExnRef _ : NoNull ExnHT
@@ -102,7 +102,7 @@ relation Externaddr_ok: store |- externaddr : externtype
   hint(input %0 %1)
 
 rule Externaddr_ok/func:
-  STO |- FuncAddr a : ExtFunct STO.FUNCS[a].TYPE
+  STO |- FuncAddr a : ExtFunct (Def STO.FUNCS[a].TYPE)
 
 rule Externaddr_ok/global:
   STO |- GlobalAddr a : ExtGlobalT STO.GLOBALS[a].TYPE

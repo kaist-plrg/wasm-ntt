@@ -13,26 +13,26 @@ dec $type_cvtop(cvtop_) : (numtype, numtype)
 def $type_cvtop(I32 icvtop) = (I64T, I32T)
   -- if icvtop <- [ WrapI64 ]
 def $type_cvtop(I32 icvtop) = (F32T, I32T)
-  -- if icvtop <- [ TruncSF32, TruncUF32, TruncSatSF32, TruncSatUF32,
+  -- if icvtop <- [ TruncF32 S, TruncF32 U, TruncSatF32 S, TruncSatF32 U,
                     ReinterpretFloat ]
 def $type_cvtop(I32 icvtop) = (F64T, I32T)
-  -- if icvtop <- [ TruncSF64, TruncUF64, TruncSatSF64, TruncSatUF64 ]
+  -- if icvtop <- [ TruncF64 S, TruncF64 U, TruncSatF64 S, TruncSatF64 U ]
 def $type_cvtop(I64 icvtop) = (I32T, I64T)
-  -- if icvtop <- [ ExtendSI32, ExtendUI32 ]
+  -- if icvtop <- [ ExtendI32 S, ExtendI32 U ]
 def $type_cvtop(I64 icvtop) = (F32T, I64T)
-  -- if icvtop <- [ TruncSF32, TruncUF32, TruncSatSF32, TruncSatUF32 ]
+  -- if icvtop <- [ TruncF32 S, TruncF32 U, TruncSatF32 S, TruncSatF32 U ]
 def $type_cvtop(I64 icvtop) = (F64T, I64T)
-  -- if icvtop <- [ TruncSF64, TruncUF64, TruncSatSF64, TruncSatUF64, ReinterpretFloat ]
+  -- if icvtop <- [ TruncF64 S, TruncF64 U, TruncSatF64 S, TruncSatF64 U, ReinterpretFloat ]
 def $type_cvtop(F32 fcvtop) = (I32T, F32T)
-  -- if fcvtop <- [ ConvertSI32, ConvertUI32, ReinterpretInt ]
+  -- if fcvtop <- [ ConvertI32 S, ConvertI32 U, ReinterpretInt ]
 def $type_cvtop(F32 fcvtop) = (I64T, F32T)
-  -- if fcvtop <- [ ConvertSI64, ConvertUI64 ]
+  -- if fcvtop <- [ ConvertI64 S, ConvertI64 U ]
 def $type_cvtop(F32 fcvtop) = (F64T, F32T)
   -- if fcvtop <- [ DemoteF64 ]
 def $type_cvtop(F64 fcvtop) = (I32T, F64T)
-  -- if fcvtop <- [ ConvertSI32, ConvertUI32 ]
+  -- if fcvtop <- [ ConvertI32 S, ConvertI32 U ]
 def $type_cvtop(F64 fcvtop) = (I64T, F64T)
-  -- if fcvtop <- [ ConvertSI64, ConvertUI64, ReinterpretInt ]
+  -- if fcvtop <- [ ConvertI64 S, ConvertI64 U, ReinterpretInt ]
 def $type_cvtop(F64 fcvtop) = (F32T, F64T)
   -- if fcvtop <- [ PromoteF32 ]
 
@@ -52,7 +52,7 @@ def $type_vec_lane<A,B,C,D,E,F>(V128 (I64x2 D)) = $type_lane<A,B,C,D,E,F>(I64x2 
 def $type_vec_lane<A,B,C,D,E,F>(V128 (F32x4 E)) = $type_lane<A,B,C,D,E,F>(F32x4 E)
 def $type_vec_lane<A,B,C,D,E,F>(V128 (F64x2 F)) = $type_lane<A,B,C,D,E,F>(F64x2 F)
 
-dec $lane_extractop(vecop<laneop<vnextractop<extension>,vnextractop<extension>,vnextractop<void>,vnextractop<void>,vnextractop<void>,vnextractop<void> > >) : int
+dec $lane_extractop(vecop<laneop<vnextractop<sx>,vnextractop<sx>,vnextractop<void>,vnextractop<void>,vnextractop<void>,vnextractop<void> > >) : int
 def $lane_extractop(V128 (I8x16 (Extract (i, _)))) = i
 def $lane_extractop(V128 (I16x8 (Extract (i, _)))) = i
 def $lane_extractop(V128 (I32x4 (Extract (i, _)))) = i
