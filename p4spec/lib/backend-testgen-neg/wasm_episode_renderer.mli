@@ -4,7 +4,7 @@ val render_validation :
   (string, Wasm_phase.phase_error) result
 
 val render_invocation :
-  episode:Wasm_episode.invocation_episode ->
+  episode:Wasm_episode.t ->
   mutated_module:Lang.Il.value ->
   (string, Wasm_phase.phase_error) result
 

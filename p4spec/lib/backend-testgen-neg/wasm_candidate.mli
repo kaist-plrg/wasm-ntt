@@ -4,7 +4,7 @@ module Dep = Runtime.Testgen_neg.Dep
 type seed =
   | ValidationSeed of Wasm_interface.Parse.expectation
   | InstantiationSeed of Wasm_episode.t
-  | InvocationSeed of Wasm_episode.invocation_episode
+  | InvocationSeed of Wasm_episode.t
 
 type semantic_result =
   | ValidationResult of Wasm_phase.validation_result

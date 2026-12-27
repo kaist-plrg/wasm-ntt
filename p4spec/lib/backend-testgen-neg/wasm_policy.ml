@@ -35,7 +35,7 @@ let of_instantiation_result = function
       { coverage = coverage Multi.Exact true; emission = MainArtifact InitPass }
   | Phase.InitRelationFailed _ ->
       { coverage = coverage Multi.Likely false; emission = MainArtifact InitFail }
-  | Phase.ImportResolutionFailed _ ->
+  | Phase.TargetRejected _ | Phase.ImportResolutionFailed _ ->
       { coverage = None; emission = DiagnosticOnly }
 
 let of_invocation_result = function
@@ -52,7 +52,6 @@ let of_invocation_result = function
   (* Rendering an exception outcome needs the sidecar artifact pair that the
      instantiation phase uses; unsupported here. *)
   | Phase.InvokeThrown _ -> { coverage = None; emission = DiagnosticOnly }
-  | Phase.TargetRejected _ -> { coverage = None; emission = DiagnosticOnly }
   | Phase.NotInvoked result -> (
       match result with
       | Phase.Instantiated _ ->

@@ -23,6 +23,8 @@ type instantiation_result =
       tagaddr : Lang.Il.value;
       values : Lang.Il.value list;
     }
+  (* The type system rejects the target, so it is never instantiated. *)
+  | TargetRejected of relation_failure
   | InitRelationFailed of relation_failure
   | ImportResolutionFailed of { message : string }
 
@@ -38,7 +40,6 @@ type invocation_result =
       values : Lang.Il.value list;
     }
   | InvokeStuck of relation_failure
-  | TargetRejected of relation_failure
   | NotInvoked of instantiation_result
 
 type phase_error =

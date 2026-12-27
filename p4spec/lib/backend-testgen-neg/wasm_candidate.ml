@@ -13,7 +13,7 @@ module Renderer = Wasm_episode_renderer
 type seed =
   | ValidationSeed of Wasm_interface.Parse.expectation
   | InstantiationSeed of Episode.t
-  | InvocationSeed of Episode.invocation_episode
+  | InvocationSeed of Episode.t
 
 type semantic_result =
   | ValidationResult of Phase.validation_result
@@ -167,7 +167,7 @@ let load_validation_seed ~derive ~env filename =
                            "validation rejection has no reusable close-miss path"))))
 
 let load_instantiation_seed ~derive ~env filename =
-  match Episode.parse_file filename with
+  match Episode.parse_instantiation_file filename with
   | Error _ as failure -> failure
   | Ok episode -> (
       let target = Episode.target_value episode in
@@ -187,6 +187,8 @@ let load_instantiation_seed ~derive ~env filename =
           | Phase.InitRelationFailed _, Some _, Some graph ->
               clear_graph graph;
               Ok (Diagnostic "Init relation failure has no reusable close-miss path")
+          | Phase.TargetRejected _, None, None ->
+              Ok (Diagnostic "instantiation target is ill-typed")
           | Phase.ImportResolutionFailed _, None, None ->
               Ok (Diagnostic "instantiation import resolution failed")
           | _ ->
@@ -194,10 +196,10 @@ let load_instantiation_seed ~derive ~env filename =
               error "candidate policy and seed VDG disagreed"))
 
 let load_invocation_seed ~derive ~env filename =
-  match Episode.parse_invocation_file filename with
+  match Episode.parse_file filename with
   | Error _ as failure -> failure
   | Ok episode -> (
-      let target = Episode.invocation_target_value episode in
+      let target = Episode.target_value episode in
       match
         Evaluator.evaluate_invocation_with_dangling_and_vdg ~derive env episode
           target
@@ -227,10 +229,10 @@ let parse_seed_module ~phase filename =
       | Error _ as failure -> failure
       | Ok (root, _) -> single_module_of_root root)
   | Config.Instantiation ->
-      Episode.parse_file filename |> Result.map Episode.target_value
+      Episode.parse_instantiation_file filename |> Result.map Episode.target_value
   | Config.Invocation ->
-      Episode.parse_invocation_file filename
-      |> Result.map Episode.invocation_target_value
+      Episode.parse_file filename
+      |> Result.map Episode.target_value
 
 let load_seed_with_vdg ~derive ~env ~phase filename =
   match phase with
@@ -291,7 +293,7 @@ let recheck env path = function
                     (observation (ValidationResult result) (Some coverage)
                        policy))))
   | InstantiationSeed _ -> (
-      match Episode.parse_file path with
+      match Episode.parse_instantiation_file path with
       | Error _ as failure -> failure
       | Ok episode -> (
           match
@@ -307,12 +309,12 @@ let recheck env path = function
       (* The rendered artifact asserts a trap, which the modified specification
          under test cannot produce; it is replayed as a bare action to confirm
          the invocation is still stuck. *)
-      match Episode.parse_invocation_file path with
+      match Episode.parse_file path with
       | Error _ as failure -> failure
       | Ok episode -> (
           match
             Evaluator.evaluate_invocation_with_dangling_and_vdg ~vdg:false
-              ~derive:false env episode (Episode.invocation_target_value episode)
+              ~derive:false env episode (Episode.target_value episode)
           with
           | Error _ as failure -> failure
           | Ok (result, coverage, _graph) ->

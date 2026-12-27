@@ -28,7 +28,9 @@ val evaluate_validation_with_dangling_and_vdg :
    Wasm_phase.phase_error)
   result
 
+(* [check_target] (default true) rejects a target that [Module_ok] rejects. *)
 val evaluate_instantiation_with_dangling :
+  ?check_target:bool ->
   env ->
   Wasm_episode.t ->
   Lang.Il.value ->
@@ -40,7 +42,7 @@ val evaluate_invocation_with_dangling_and_vdg :
   ?vdg:bool ->
   derive:bool ->
   env ->
-  Wasm_episode.invocation_episode ->
+  Wasm_episode.t ->
   Lang.Il.value ->
   ( Wasm_phase.invocation_result * Coverage.Dangling.Single.t option *
     Runtime.Testgen_neg.Dep.Graph.t option,
@@ -65,7 +67,7 @@ type invocation_observation = {
 
 val observe_invocation_with_dangling :
   env ->
-  Wasm_episode.invocation_episode ->
+  Wasm_episode.t ->
   on_observation:(invocation_observation -> unit) ->
   (unit, Wasm_phase.phase_error) result
 

@@ -98,11 +98,29 @@ type invocation_observation = {
   coverage : DCov.t;
 }
 
-let evaluate_instantiation_common ~run_init env episode mutated_target =
+(* A reused cached call records no coverage, so nothing cached here may survive
+   into the measured Init. *)
+let validate_target env value =
+  let module Simulator = (val env.simulator : Sim.SIM) in
+  let result = Simulator.Interp.eval_rel "Module_ok" [ value ] in
+  Simulator.Interp.clear ();
+  match result with
+  | Pass _ -> Ok ()
+  | Fail (at, message) ->
+      Error { Phase.relation = "Module_ok"; at; message }
+
+let evaluate_instantiation_common ~check_target ~run_init env episode
+    mutated_target =
   try
     match Episode.prepare env.runtime episode mutated_target with
     | Error _ as error -> error
     | Ok (state, target_entry) ->
+      match
+        if check_target then validate_target env target_entry.Harness.value
+        else Ok ()
+      with
+      | Error failure -> Ok (Phase.TargetRejected failure, None, None)
+      | Ok () ->
         (match Harness.resolve_imports no_region state target_entry.module_ with
         | Error (Harness.UnknownImport message) ->
             Ok (Phase.ImportResolutionFailed { message }, None, None)
@@ -134,7 +152,8 @@ let evaluate_instantiation_common ~run_init env episode mutated_target =
         (Phase.HarnessFailure
            (no_region, "integer conversion overflow during Init_with_store_ok"))
 
-let evaluate_instantiation_with_dangling env episode mutated_target =
+let evaluate_instantiation_with_dangling ?(check_target = true) env episode
+    mutated_target =
   let run_init ~root ~inputs =
     let relation_result, coverage =
       Runner.eval_rel_with_dangling ~simulator:env.simulator ~spec:env.spec
@@ -144,7 +163,8 @@ let evaluate_instantiation_with_dangling env episode mutated_target =
   in
   Result.map
     (fun (result, coverage, _) -> (result, coverage))
-    (evaluate_instantiation_common ~run_init env episode mutated_target)
+    (evaluate_instantiation_common ~check_target ~run_init env episode
+       mutated_target)
 
 let evaluate_instantiation_with_dangling_and_vdg ~derive env episode mutated_target =
   let run_init ~root ~inputs =
@@ -154,16 +174,17 @@ let evaluate_instantiation_with_dangling_and_vdg ~derive env episode mutated_tar
     in
     { relation_result; coverage; graph = Some graph }
   in
-  evaluate_instantiation_common ~run_init env episode mutated_target
+  evaluate_instantiation_common ~check_target:true ~run_init env episode
+    mutated_target
 
 (* Coverage and the dependency graph have different boundaries here. Only the
    observed invocation is measured, but the graph must span instantiation and
    every replayed invocation: a close miss in the observed one backtracks to the
    module through state an earlier invocation changed. *)
 let evaluate_invocation_with_dangling_and_vdg ?(vdg = true) ~derive env
-    (episode : Episode.invocation_episode) mutated_target =
+    (episode : Episode.t) mutated_target =
   try
-    match Episode.prepare_invocation env.runtime episode mutated_target with
+    match Episode.prepare env.runtime episode mutated_target with
     | Error _ as error -> error
     | Ok (state, target_entry) -> (
         let root = Episode.mutation_root mutated_target in
@@ -194,14 +215,14 @@ let evaluate_invocation_with_dangling_and_vdg ?(vdg = true) ~derive env
                 try
                   session.Runner.set_coverage_enabled false;
                   let state =
-                    run state (Episode.invocation_driver_commands episode)
+                    run state (Episode.driver_commands episode)
                   in
                   let state =
-                    run state (Episode.invocation_replayed_commands episode)
+                    run state (Episode.replayed_commands episode)
                   in
                   session.Runner.set_coverage_enabled true;
                   ignore
-                    (run state (Episode.invocation_observed_commands episode));
+                    (run state (Episode.observed_commands episode));
                   match !observed with
                   | Some outputs -> Phase.invocation_result_of_outputs outputs
                   | None ->
@@ -236,8 +257,9 @@ let evaluate_invocation_with_dangling_and_vdg ?(vdg = true) ~derive env
             match validation with
             | Fail (at, message) ->
                 Ok
-                  ( Phase.TargetRejected
-                      { relation = "Module_ok"; at; message },
+                  ( Phase.NotInvoked
+                      (Phase.TargetRejected
+                         { relation = "Module_ok"; at; message }),
                     None,
                     None )
             | Pass _ -> outcome)
@@ -250,7 +272,7 @@ let evaluate_invocation_with_dangling_and_vdg ?(vdg = true) ~derive env
            (no_region, "integer conversion overflow during invocation"))
 
 let observe_invocation_with_dangling env
-    (episode : Episode.invocation_episode) ~on_observation =
+    (episode : Episode.t) ~on_observation =
   if Inst.Hook.is_active () then
     Error
       (Phase.HarnessFailure
@@ -260,10 +282,10 @@ let observe_invocation_with_dangling env
     try
       let state =
         Harness.run_commands env.runtime (Harness.initial_state ())
-          (Episode.invocation_prefix_commands episode)
+          (Episode.prefix_commands episode)
       in
       let root =
-        Episode.mutation_root (Episode.invocation_target_value episode)
+        Episode.mutation_root (Episode.target_value episode)
       in
       let run_group state (group : Episode.source_group) =
         let observations = ref [] in
@@ -293,9 +315,9 @@ let observe_invocation_with_dangling env
         state
       in
       let state =
-        List.fold_left run_group state episode.invocation_target_groups
+        List.fold_left run_group state episode.target_groups
       in
-      ignore (List.fold_left run_group state episode.invocation_suffix);
+      ignore (List.fold_left run_group state episode.invocations);
       Ok ()
     with
     | InterpError (at, message) ->

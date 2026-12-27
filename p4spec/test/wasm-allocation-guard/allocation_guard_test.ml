@@ -2,8 +2,8 @@ module Guard = Backend_testgen_neg.Wasm_allocation_guard
 module Episode = Backend_testgen_neg.Wasm_episode
 
 let target name =
-  match Episode.parse_invocation_file name with
-  | Ok episode -> Episode.invocation_target_value episode
+  match Episode.parse_file name with
+  | Ok episode -> Episode.target_value episode
   | Error _ -> failwith ("expected an invocation episode: " ^ name)
 
 let check name expected =

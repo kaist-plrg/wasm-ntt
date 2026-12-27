@@ -28,6 +28,8 @@ type instantiation_result =
       tagaddr : value;
       values : value list;
     }
+  (* The type system rejects the target, so it is never instantiated. *)
+  | TargetRejected of relation_failure
   | InitRelationFailed of relation_failure
   | ImportResolutionFailed of { message : string }
 
@@ -49,9 +51,6 @@ type invocation_result =
       values : value list;
     }
   | InvokeStuck of relation_failure
-  (* The oracle only counts a stuck invocation of a module the type system
-     accepts, so a rejected target never reaches the invocation. *)
-  | TargetRejected of relation_failure
   | NotInvoked of instantiation_result
 
 type phase_error =

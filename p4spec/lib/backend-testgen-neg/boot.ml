@@ -93,6 +93,8 @@ let init_coverage = function
 let diagnostic_of_instantiation filename = function
   | Phase.ImportResolutionFailed { message } ->
       { filename; category = "unknown import"; message }
+  | Phase.TargetRejected { message; _ } ->
+      { filename; category = "ill-typed target"; message }
   | _ -> assert false
 
 let phase_error_message = function
@@ -186,7 +188,7 @@ let wasm_boot_cold ?(timeout_seed = Config.timeout_seed)
                 | None -> assert false))
   in
   let apply_instantiation cover filename =
-    match Episode.parse_file filename with
+    match Episode.parse_instantiation_file filename with
     | Error error -> Error { filename; error }
     | Ok episode -> (
         match
@@ -212,13 +214,13 @@ let wasm_boot_cold ?(timeout_seed = Config.timeout_seed)
                          "candidate policy and Init coverage disagreed") }))
   in
   let apply_invocation cover filename =
-    match Episode.parse_invocation_file filename with
+    match Episode.parse_file filename with
     | Error error -> Error { filename; error }
     | Ok episode -> (
         match
           Evaluator.evaluate_invocation_with_dangling_and_vdg ~vdg:false
             ~derive:false env episode
-            (Episode.invocation_target_value episode)
+            (Episode.target_value episode)
         with
         | Error error -> Error { filename; error }
         | Ok (result, single, _graph) -> (
@@ -299,7 +301,8 @@ let wasm_boot_observe ?(timeout_seed = Config.timeout_seed)
     | Error error -> Error { filename; error }
     | Ok episode -> (
         match
-          Evaluator.evaluate_instantiation_with_dangling env episode
+          Evaluator.evaluate_instantiation_with_dangling ~check_target:false env
+            episode
             (Episode.target_value episode)
         with
         | Error error -> Error { filename; error }
@@ -340,7 +343,7 @@ let wasm_boot_invoke ?(timeout_seed = Config.timeout_seed)
   let apply_file cover filename =
     let cover_ref = ref cover in
     let observe () =
-      match Episode.parse_invocation_file filename with
+      match Episode.parse_file filename with
       | Error error -> Error error
       | Ok episode ->
           Evaluator.observe_invocation_with_dangling env episode

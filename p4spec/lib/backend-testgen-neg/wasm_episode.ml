@@ -3,6 +3,10 @@ module Source = Wasm_interpreter.Source
 module Harness = Wasm_interface.Script_harness
 module Phase = Wasm_phase
 
+let ( let* ) = Result.bind
+
+(* One parenthesized form of the file: its text and the commands it stands for.
+   [(module ...)] is one group of two commands, a definition and an instance. *)
 type source_group = {
   ordinal : int;
   region : Source.region;
@@ -10,26 +14,14 @@ type source_group = {
   commands : Script.command list;
 }
 
+(* A seed file, in file order: the groups before the target module, the target
+   with the command that instantiates it, and the invocations after that. *)
 type t = {
-  source_path : string;
-  immutable_prefix : source_group list;
+  prefix : source_group list;
+  target_groups : source_group list;
   target_module_var : Script.var option;
   target_entry : Harness.module_entry;
-}
-
-type invocation_episode = {
-  invocation_source_path : string;
-  invocation_prefix : source_group list;
-  invocation_target_groups : source_group list;
-  invocation_target_module_var : Script.var option;
-  invocation_target_entry : Harness.module_entry;
-  invocation_suffix : source_group list;
-}
-
-type grouped_command = {
-  index : int;
-  command : Script.command;
-  group : source_group;
+  invocations : source_group list;
 }
 
 let util_pos (position : Source.loc) : Util.Source.pos =
@@ -120,393 +112,222 @@ let slice_region filename source offsets (region : Source.region) =
   | Ok _, Ok _ -> Error "region has an end before its start"
   | Error message, _ | _, Error message -> Error message
 
-let groups_of_commands filename source (commands : Script.command list) =
+let rec map_result f = function
+  | [] -> Ok []
+  | item :: rest ->
+      let* mapped = f item in
+      let* rest = map_result f rest in
+      Ok (mapped :: rest)
+
+(* Commands that come from the same form share its region. *)
+let group_by_region commands =
+  List.fold_right
+    (fun (command : Script.command) groups ->
+      match groups with
+      | (region, commands) :: rest when region = command.at ->
+          (region, command :: commands) :: rest
+      | _ -> (command.at, [ command ]) :: groups)
+    commands []
+
+let rec check_no_overlap = function
+  | ((left : Source.region), _) :: (((right : Source.region), _) :: _ as rest)
+    ->
+      if compare_pos left.right right.left > 0 then
+        episode_error right "source groups overlap"
+      else check_no_overlap rest
+  | _ -> Ok ()
+
+let groups_of_commands filename source commands =
   let offsets = line_offsets source in
-  let valid_bounds (region : Source.region) =
-    match
-      ( offset_of_pos filename source offsets region.left,
-        offset_of_pos filename source offsets region.right )
-    with
-    | Ok left, Ok right when left <= right -> Ok ()
-    | Ok _, Ok _ -> Error "region has an end before its start"
-    | Error message, _ | _, Error message -> Error message
-  in
-  let make_group ordinal (region : Source.region) reversed_commands =
+  let make_group (ordinal, (region, commands)) =
     match slice_region filename source offsets region with
-    | Ok raw_text ->
-        Ok { ordinal; region; raw_text; commands = List.rev reversed_commands }
+    | Ok raw_text -> Ok { ordinal; region; raw_text; commands }
     | Error message -> episode_error region message
   in
-  let rec collect ordinal current reversed_groups = function
-    | [] -> (
-        match current with
-        | None -> Ok (List.rev reversed_groups)
-        | Some (region, reversed_commands) -> (
-            match make_group ordinal region reversed_commands with
-            | Ok group -> Ok (List.rev (group :: reversed_groups))
-            | Error _ as error -> error))
-    | (command : Script.command) :: rest ->
-        let region = command.at in
-        (match valid_bounds region with
-        | Error message -> episode_error region message
-        | Ok () ->
-            match current with
-            | None -> collect ordinal (Some (region, [ command ])) reversed_groups rest
-            | Some (current_region, reversed_commands) when current_region = region ->
-                collect ordinal (Some (current_region, command :: reversed_commands))
-                  reversed_groups rest
-            | Some (current_region, reversed_commands) ->
-                if compare_pos current_region.right region.left > 0 then
-                  episode_error region "source groups overlap"
-                else
-                  match make_group ordinal current_region reversed_commands with
-                  | Error _ as error -> error
-                  | Ok group ->
-                      collect (ordinal + 1) (Some (region, [ command ]))
-                        (group :: reversed_groups) rest)
+  let grouped = group_by_region commands in
+  let* () = check_no_overlap grouped in
+  map_result make_group (List.mapi (fun ordinal group -> (ordinal, group)) grouped)
+
+let read_source filename =
+  try
+    let channel = open_in_bin filename in
+    Fun.protect
+      ~finally:(fun () -> close_in_noerr channel)
+      (fun () -> Ok (really_input_string channel (in_channel_length channel)))
+  with Sys_error message -> file_error filename message
+
+let parse_groups filename =
+  let* source = read_source filename in
+  let* commands =
+    try Ok (Wasm_interface.Parse.parse_commands filename) with
+    | Wasm_interpreter.Parse.Syntax (region, message)
+    | Wasm_interpreter.Custom.Syntax (region, message) ->
+        syntax_error region message
   in
-  collect 0 None [] commands
+  groups_of_commands filename source commands
 
-let indexed_commands groups =
-  let _, reversed =
-    List.fold_left
-      (fun (index, collected) group ->
-        List.fold_left
-          (fun (index, collected) command ->
-            (index + 1, { index; command; group } :: collected))
-          (index, collected) group.commands)
-      (0, []) groups
-  in
-  List.rev reversed
+let decode_definition definition =
+  try Ok (Harness.module_entry_of_definition definition) with
+  | Wasm_interpreter.Parse.Syntax (region, message)
+  | Wasm_interpreter.Decode.Code (region, message)
+  | Wasm_interpreter.Custom.Syntax (region, message) ->
+      syntax_error region message
 
-let module_of_command (command : Script.command) =
-  match command.it with Script.Module _ -> Some command | _ -> None
+let last_command group = List.nth group.commands (List.length group.commands - 1)
 
-let module_var_of_command (command : Script.command) =
-  match command.it with
-  | Script.Module (module_var, _) -> Some module_var
-  | _ -> None
-
+(* The driver is the command that instantiates the target module. *)
 let driver_of_command (command : Script.command) =
   match command.it with
   | Script.Instance (_, module_var) -> Some module_var
-  | Script.Assertion assertion -> (
-      match assertion.it with
-      | Script.AssertUninstantiable (module_var, _) ->
-          Some module_var
-      | Script.AssertUnlinkable (module_var, _) ->
-          Some module_var
-      | _ -> None)
+  | Script.Assertion
+      { it =
+          ( Script.AssertUninstantiable (module_var, _)
+          | Script.AssertUnlinkable (module_var, _) );
+        _ } ->
+      Some module_var
   | _ -> None
 
-let target_entry_of_command (command : Script.command) =
-  match command.it with
-  | Script.Module (_, definition) -> Ok (Harness.module_entry_of_definition definition)
-  | _ -> assert false
+let find_last_driver filename groups =
+  let driver_of_group group =
+    driver_of_command (last_command group)
+    |> Option.map (fun module_var -> (group, module_var))
+  in
+  match List.rev (List.filter_map driver_of_group groups) with
+  | driver :: _ -> Ok driver
+  | [] -> file_error filename "script contains no instantiation driver"
 
-let decode_target_entry command =
-  try target_entry_of_command command with
-  | Wasm_interpreter.Parse.Syntax (region, message) -> syntax_error region message
-  | Wasm_interpreter.Decode.Code (region, message) -> syntax_error region message
-  | Wasm_interpreter.Custom.Syntax (region, message) -> syntax_error region message
+let modules_of_group group =
+  List.filter_map
+    (fun (command : Script.command) ->
+      match command.it with
+      | Script.Module (module_var, definition) ->
+          Some (group, module_var, definition)
+      | _ -> None)
+    group.commands
 
-let decode_observation_target (command : Script.command) =
-  try
-    match command.it with
-    | Script.Assertion assertion -> (
-        match assertion.it with
-        | Script.AssertInvalid (definition, _) ->
-            Ok (Harness.module_entry_of_definition definition)
-        | _ -> episode_error command.at "final command is not assert_invalid")
-    | _ -> episode_error command.at "final command is not assert_invalid"
-  with
-  | Wasm_interpreter.Parse.Syntax (region, message) -> syntax_error region message
-  | Wasm_interpreter.Decode.Code (region, message) -> syntax_error region message
-  | Wasm_interpreter.Custom.Syntax (region, message) -> syntax_error region message
-
-let validate_named_module_bindings (modules : grouped_command list) =
+let check_module_names modules =
   let rec loop names = function
     | [] -> Ok ()
-    | candidate :: rest -> (
-        match module_var_of_command candidate.command with
-        | Some (Some module_var) when List.mem module_var.it names ->
-            episode_error candidate.command.at
-              ("duplicate module binding: " ^ module_var.it)
-        | Some (Some module_var) -> loop (module_var.it :: names) rest
-        | Some None -> loop names rest
-        | None -> assert false)
+    | (group, Some (module_var : Script.var), _) :: rest ->
+        if List.mem module_var.it names then
+          episode_error group.region
+            ("duplicate module binding: " ^ module_var.it)
+        else loop (module_var.it :: names) rest
+    | (_, None, _) :: rest -> loop names rest
   in
   loop [] modules
 
-let select_target (indexed : grouped_command list) (final_group : source_group)
-    (final_command : Script.command) (driver_module_var : Script.var option) =
-  let modules =
-    List.filter (fun candidate -> Option.is_some (module_of_command candidate.command)) indexed
-  in
-  match validate_named_module_bindings modules with
-  | Error _ as error -> error
-  | Ok () ->
-      let last_module =
-        match List.rev modules with candidate :: _ -> Some candidate | [] -> None
+(* The target is the last module definition of the file. Its driver is in the
+   same group, or in the next one when the two are written separately. *)
+let find_target filename groups (driver_group, driver_var) =
+  let modules = List.concat_map modules_of_group groups in
+  let* () = check_module_names modules in
+  match List.rev modules with
+  | [] -> file_error filename "script contains no module definition"
+  | ((group, module_var, _) as target) :: _ ->
+      let same_name =
+        match ((driver_var : Script.var option), (module_var : Script.var option)) with
+        | None, _ -> true
+        | Some driver_var, Some module_var -> driver_var.it = module_var.it
+        | Some _, None -> false
       in
-      match last_module with
-      | None -> episode_error final_command.at "script contains no module definition"
-      | Some last_module ->
-          let paired_modules =
-            List.filter (fun candidate -> candidate.group.ordinal = final_group.ordinal) modules
-          in
-          let selected =
-        match paired_modules with
-        | [ candidate ] -> Ok candidate
-        | _ :: _ :: _ ->
-            episode_error final_command.at
-              "target source group contains multiple module definitions"
-        | [] -> (
-            match driver_module_var with
-            | Some module_var -> (
-                match
-                  List.filter
-                    (fun candidate ->
-                      match module_var_of_command candidate.command with
-                      | Some (Some bound) -> bound.it = module_var.it
-                      | Some None -> false
-                      | None -> false)
-                    modules
-                with
-                | [ candidate ] -> Ok candidate
-                | [] ->
-                    episode_error final_command.at
-                      "driver refers to an unresolved module binding"
-                | _ ->
-                    episode_error final_command.at
-                      "driver refers to an ambiguous module binding")
-            | None -> Ok last_module)
-          in
-          match selected with
-          | Error _ as error -> error
-          | Ok selected when selected.index <> last_module.index ->
-              episode_error final_command.at
-                "final driver does not resolve to the last module definition"
-          | Ok selected ->
-              if
-                selected.group.ordinal = final_group.ordinal
-                || selected.group.ordinal + 1 = final_group.ordinal
-              then Ok selected
-              else
-                episode_error final_command.at
-                  "explicit target definition and driver are not adjacent source groups"
+      if group.ordinal = driver_group.ordinal then Ok target
+      else if not same_name then
+        episode_error driver_group.region
+          "final driver does not resolve to the last module definition"
+      else if group.ordinal + 1 <> driver_group.ordinal then
+        episode_error driver_group.region
+          "explicit target definition and driver are not adjacent source groups"
+      else Ok target
 
-let parse_groups filename =
-  let source =
-    try
-      let channel = open_in_bin filename in
-      Fun.protect
-        ~finally:(fun () -> close_in_noerr channel)
-        (fun () -> Ok (really_input_string channel (in_channel_length channel)))
-    with Sys_error message -> file_error filename message
+let is_invocation (command : Script.command) =
+  let is_invoke (action : Script.action) =
+    match action.it with Script.Invoke _ -> true | Script.Get _ -> false
   in
-  match source with
-  | Error _ as error -> error
-  | Ok source ->
-      let commands =
-        try Ok (Wasm_interface.Parse.parse_commands filename) with
-        | Wasm_interpreter.Parse.Syntax (region, message) -> syntax_error region message
-        | Wasm_interpreter.Custom.Syntax (region, message) -> syntax_error region message
-      in
-      Result.bind commands (groups_of_commands filename source)
-
-let parse_file filename =
-  match parse_groups filename with
-  | Error _ as error -> error
-  | Ok groups ->
-      (match List.rev groups with
-              | [] -> file_error filename "script contains no commands"
-              | final_group :: _ -> (
-                  match List.rev final_group.commands with
-                  | [] -> assert false
-                  | final_command :: _ -> (
-                      match driver_of_command final_command with
-                      | None ->
-                          episode_error final_command.at
-                            "final command is not an instantiation driver"
-                      | Some driver_module_var ->
-                          match
-                            select_target (indexed_commands groups) final_group
-                              final_command driver_module_var
-                          with
-                          | Error _ as error -> error
-                          | Ok selected -> (
-                              match decode_target_entry selected.command with
-                              | Error _ as error -> error
-                              | Ok target_entry ->
-                                  let immutable_prefix =
-                                    List.filter
-                                      (fun group -> group.ordinal < selected.group.ordinal)
-                                      groups
-                                  in
-                                  let target_module_var =
-                                    match module_var_of_command selected.command with
-                                    | Some module_var -> module_var
-                                    | None -> assert false
-                                  in
-                                  Ok
-                                    { source_path = filename;
-                                      immutable_prefix;
-                                      target_module_var;
-                                      target_entry }))))
-
-let parse_observation_file ~prefix_paths filename =
-  let rec load_prefix reversed = function
-    | [] -> Ok (List.concat (List.rev reversed))
-    | prefix_path :: rest -> (
-        match parse_groups prefix_path with
-        | Error _ as error -> error
-        | Ok groups -> load_prefix (groups :: reversed) rest)
-  in
-  match load_prefix [] prefix_paths with
-  | Error _ as error -> error
-  | Ok prefix_groups -> (
-      match parse_groups filename with
-      | Error _ as error -> error
-      | Ok groups -> (
-          match List.rev groups with
-          | [] -> file_error filename "script contains no commands"
-          | final_group :: _ -> (
-              match List.rev final_group.commands with
-              | [] -> assert false
-              | final_command :: _ -> (
-                  match decode_observation_target final_command with
-                  | Error _ as error -> error
-                  | Ok target_entry ->
-                      let inline_prefix =
-                        List.filter
-                          (fun group -> group.ordinal < final_group.ordinal)
-                          groups
-                      in
-                      Ok
-                        { source_path = filename;
-                          immutable_prefix = prefix_groups @ inline_prefix;
-                          target_module_var = None;
-                          target_entry }))))
-
-let is_invoke_action (action : Script.action) =
-  match action.it with Script.Invoke _ -> true | Script.Get _ -> false
-
-let is_supported_invocation_command (command : Script.command) =
   match command.it with
-  | Script.Action action -> is_invoke_action action
-  | Script.Assertion assertion -> (
-      match assertion.it with
-      | Script.AssertReturn (action, _)
-      | Script.AssertTrap (action, _)
-      | Script.AssertException action ->
-          is_invoke_action action
-      | _ -> false)
+  | Script.Action action -> is_invoke action
+  | Script.Assertion
+      { it =
+          ( Script.AssertReturn (action, _)
+          | Script.AssertTrap (action, _)
+          | Script.AssertException action );
+        _ } ->
+      is_invoke action
   | _ -> false
 
-let validate_invocation_suffix groups =
-  let rec loop = function
-    | [] -> Ok ()
-    | group :: rest -> (
-        match group.commands with
-        | [ command ] when is_supported_invocation_command command -> loop rest
-        | _ ->
-            episode_error group.region
-              "unsupported invocation suffix command; expected invoke, assert_return/invoke, assert_trap/invoke, or assert_exception/invoke")
+let check_invocations groups =
+  match
+    List.find_opt
+      (fun group -> not (List.for_all is_invocation group.commands))
+      groups
+  with
+  | None -> Ok ()
+  | Some group ->
+      episode_error group.region
+        "unsupported command after the target; expected invoke, \
+         assert_return/invoke, assert_trap/invoke, or assert_exception/invoke"
+
+let parse_file filename =
+  let* groups = parse_groups filename in
+  let* ((driver_group, _) as driver) = find_last_driver filename groups in
+  let* target_group, target_module_var, definition =
+    find_target filename groups driver
   in
-  loop groups
+  let* target_entry = decode_definition definition in
+  let prefix, rest =
+    List.partition (fun group -> group.ordinal < target_group.ordinal) groups
+  in
+  let target_groups, invocations =
+    List.partition (fun group -> group.ordinal <= driver_group.ordinal) rest
+  in
+  let* () = check_invocations invocations in
+  Ok { prefix; target_groups; target_module_var; target_entry; invocations }
 
-let parse_invocation_file filename =
-  match parse_groups filename with
-  | Error _ as error -> error
-  | Ok groups ->
-      let rec find_final_driver = function
-        | [] -> file_error filename "script contains no instantiation driver"
-        | group :: rest -> (
-            match List.rev group.commands with
-            | [] -> assert false
-            | command :: _ -> (
-                match driver_of_command command with
-                | Some module_var -> Ok (group, command, module_var)
-                | None -> find_final_driver rest))
-      in
-      (match find_final_driver (List.rev groups) with
-      | Error _ as error -> error
-      | Ok (driver_group, driver_command, driver_module_var) -> (
-          match
-            select_target (indexed_commands groups) driver_group driver_command
-              driver_module_var
-          with
-          | Error _ as error -> error
-          | Ok selected -> (
-              match decode_target_entry selected.command with
-              | Error _ as error -> error
-              | Ok invocation_target_entry ->
-                  let invocation_prefix =
-                    List.filter
-                      (fun group -> group.ordinal < selected.group.ordinal)
-                      groups
-                  in
-                  let invocation_target_groups =
-                    List.filter
-                      (fun group ->
-                        group.ordinal >= selected.group.ordinal
-                        && group.ordinal <= driver_group.ordinal)
-                      groups
-                  in
-                  let invocation_suffix =
-                    List.filter
-                      (fun group -> group.ordinal > driver_group.ordinal)
-                      groups
-                  in
-                  let invocation_target_module_var =
-                    match module_var_of_command selected.command with
-                    | Some module_var -> module_var
-                    | None -> assert false
-                  in
-                  Result.map
-                    (fun () ->
-                      { invocation_source_path = filename;
-                        invocation_prefix;
-                        invocation_target_groups;
-                        invocation_target_module_var;
-                        invocation_target_entry;
-                        invocation_suffix })
-                    (validate_invocation_suffix invocation_suffix))))
+let parse_instantiation_file filename =
+  let* episode = parse_file filename in
+  match episode.invocations with
+  | [] -> Ok episode
+  | group :: _ ->
+      episode_error group.region "final command is not an instantiation driver"
 
-let prefix_commands episode =
-  List.concat_map (fun group -> group.commands) episode.immutable_prefix
-
-let target_module_var episode = episode.target_module_var
-
-let target_value episode = episode.target_entry.value
+let parse_observation_file ~prefix_paths filename =
+  let* prefixes = map_result parse_groups prefix_paths in
+  let* groups = parse_groups filename in
+  match List.rev groups with
+  | [] -> file_error filename "script contains no commands"
+  | target_group :: earlier -> (
+      match (last_command target_group).it with
+      | Script.Assertion { it = Script.AssertInvalid (definition, _); _ } ->
+          let* target_entry = decode_definition definition in
+          Ok
+            { prefix = List.concat prefixes @ List.rev earlier;
+              target_groups = [ target_group ];
+              target_module_var = None;
+              target_entry;
+              invocations = [] }
+      | _ ->
+          episode_error target_group.region
+            "final command is not assert_invalid")
 
 let commands_of_groups groups =
   List.concat_map (fun group -> group.commands) groups
 
-let invocation_prefix_commands episode =
-  commands_of_groups episode.invocation_prefix
+let prefix_commands episode = commands_of_groups episode.prefix
 
-let invocation_target_commands episode =
-  commands_of_groups episode.invocation_target_groups
-
-let invocation_suffix_commands episode =
-  commands_of_groups episode.invocation_suffix
-
-let invocation_target_value episode = episode.invocation_target_entry.value
+let target_value episode = episode.target_entry.Harness.value
 
 (* The target's own module command would re-decode the original definition and
    overwrite the mutated binding, so it is dropped; the instantiation driver
    that follows resolves the module by name. *)
-let invocation_driver_commands episode =
-  episode.invocation_target_groups
+let driver_commands episode =
+  episode.target_groups
   |> commands_of_groups
   |> List.filter (fun (command : Script.command) ->
          match command.it with Script.Module _ -> false | _ -> true)
 
 (* Every invocation but the last is replayed only to reach the observed one. *)
-let invocation_replayed_commands episode =
-  match List.rev episode.invocation_suffix with
+let replayed_commands episode =
+  match List.rev episode.invocations with
   | [] -> []
   | _ :: earlier -> commands_of_groups (List.rev earlier)
 
@@ -526,8 +347,8 @@ let action_of_command (command : Script.command) : Script.command =
       | _ -> command)
   | _ -> command
 
-let invocation_observed_commands episode =
-  match List.rev episode.invocation_suffix with
+let observed_commands episode =
+  match List.rev episode.invocations with
   | observed :: _ -> List.map action_of_command observed.commands
   | [] -> []
 
@@ -567,31 +388,7 @@ let prepare runtime episode mutated_target =
       | Error _ as error -> error
       | Ok entry ->
           Ok
-            ( Harness.bind_module_entry state (target_module_var episode) entry,
-              entry )
-    with
-    | Util.Error.InterpError (at, message) ->
-        Error (Phase.EpisodeError (at, message)))
-
-let prepare_invocation runtime episode mutated_target =
-  if Inst.Hook.is_active () then
-    Error
-      (Phase.HarnessFailure
-         (Util.Source.no_region,
-          "instrumentation handler leaked from an earlier run"))
-  else (
-    Wasm_interface.Builtin_hooks.init ();
-    try
-      let state =
-        Harness.run_commands runtime (Harness.initial_state ())
-          (invocation_prefix_commands episode)
-      in
-      match module_entry_of_value mutated_target with
-      | Error _ as error -> error
-      | Ok entry ->
-          Ok
-            ( Harness.bind_module_entry state
-                episode.invocation_target_module_var entry,
+            ( Harness.bind_module_entry state episode.target_module_var entry,
               entry )
     with
     | Util.Error.InterpError (at, message) ->
