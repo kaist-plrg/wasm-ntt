@@ -229,18 +229,16 @@ let wasm_boot_cold ?(timeout_seed = Config.timeout_seed)
             in
             match (policy, single, emission) with
             | Some policy, Some single, _ ->
+                (* Mutation starts from the close misses of seeds that return
+                   values. *)
+                let policy =
+                  match result with
+                  | Phase.InvokeReturned _ ->
+                      DCov_multi.{ policy with record_close_misses = true }
+                  | _ -> policy
+                in
                 Ok
                   (DCov_multi.extend_with_policy cover filename policy single,
-                   None)
-            (* A seed that returns values contributes its close misses without
-               being an artifact. *)
-            | None, Some single, Policy.DiagnosticOnly ->
-                Ok
-                  (DCov_multi.extend_with_policy cover filename
-                     DCov_multi.{ merge_hits = true;
-                                  hit_confidence = DCov_multi.Exact;
-                                  record_close_misses = true }
-                     single,
                    None)
             | None, None, Policy.DiagnosticOnly -> Ok (cover, None)
             | _ ->

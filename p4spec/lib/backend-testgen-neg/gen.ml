@@ -1077,7 +1077,7 @@ let update_interestingw (fuel : int) (iid : iid) (idx_seed : int)
                             mutated_module))
           else if
             Wasm_repeat.enabled config.repeat
-            && category = Policy.InvokeStuck
+            && category = Policy.Stuck
             && DCov_single.is_hit cover iid
           then
             keep_repeatw fuel iid idx_seed strategy idx_method idx_mutation
@@ -1700,7 +1700,7 @@ let wasm_fuzzer_init ?(switches : Mutate.switches = Mutate.all_on)
     (boot_invoke_dirs : string list)
     (mutationmode : Modes.mutationmode) (covermode : Modes.covermode)
     (focus : Config.wasm_focus option) (budget : Config.wasm_budget) :
-    Config.tw = (* log/, query/, welltyped/, illtyped/, closemiss/ 를 만들고 boot.coverage를 기록 *)
+    Config.tw = (* log/, query/, closemiss/ 와 phase별 결과 폴더(welltyped/, illtyped/ 또는 stuck/, completed/)를 만들고 boot.coverage를 기록 *)
   let name_campaign =
     match name_campaign with
     | Some name_campaign -> name_campaign
@@ -1715,7 +1715,7 @@ let wasm_fuzzer_init ?(switches : Mutate.switches = Mutate.all_on)
         "fuzz-" ^ timestamp
   in
   let dirname_gen = dirname_gen ^ "/" ^ name_campaign in
-  let storage = Config.init_storage dirname_gen in
+  let storage = Config.init_storage ~phase dirname_gen in
   let modes = Modes.{ bootmode; logmode; mutationmode; covermode } in
   let logname_init = storage.dirname_log ^ "/init.log" in
   let log_init = Logger.init logname_init in

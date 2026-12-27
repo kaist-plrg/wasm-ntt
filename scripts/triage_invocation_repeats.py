@@ -6,15 +6,15 @@ spec-wasm-no-trap after its target module passed Module_ok. Most are ordinary
 traps. The ones worth a look are those the reference interpreter rejects at
 validation (validation soundness bug candidates) or runs to a different end.
 
-The script scans <campaign>/trapped/*.wast (first hits) and
-<campaign>/repeat/<iid>/*.wast (repeat hits), runs the reference interpreter on
-each, and writes triage.csv and summary.txt.
+The script scans <campaign>/stuck/*.wast (first hits; trapped/ in campaigns
+before 2026-12-27) and <campaign>/repeat/<iid>/*.wast (repeat hits), runs the
+reference interpreter on each, and writes triage.csv and summary.txt.
 
 Usage:
   python3 scripts/triage_invocation_repeats.py CAMPAIGN [CAMPAIGN ...]
       [--wasm-spectec DIR] [--out DIR] [--jobs N] [--timeout S] [--spec-check]
 
-CAMPAIGN is the directory that holds trapped/ and repeat/, i.e. <gen-dir>/<name>
+CAMPAIGN is the directory that holds stuck/ and repeat/, i.e. <gen-dir>/<name>
 of wasm-testgen; single .wast files are accepted too. The reference interpreter
 is the one bundled with p4spec, the interpreter spec-wasm follows, built by dune
 at _build/default/p4spec/lib/interface-wasm/interpreter/wasm.exe. With
@@ -406,7 +406,7 @@ def run(command: list[str], timeout: float, cwd: Path | None = None) -> Complete
 @dataclass
 class Artifact:
     path: Path
-    source: str  # trapped or repeat
+    source: str  # stuck or repeat
     repeat_iid: str = ""
     intended_iid: str = ""
     hit_iids: str = ""
@@ -447,13 +447,14 @@ def collect(paths: list[Path], only: str) -> list[Artifact]:
     artifacts: list[Artifact] = []
     for path in paths:
         if path.is_file():
-            source = "repeat" if path.parent.parent.name == "repeat" else "trapped"
+            source = "repeat" if path.parent.parent.name == "repeat" else "stuck"
             repeat_iid = path.parent.name if source == "repeat" else ""
             artifacts.append(describe(path, source, repeat_iid))
             continue
-        if only in ("all", "trapped"):
-            for wast in sorted((path / "trapped").glob("*.wast")):
-                artifacts.append(describe(wast, "trapped"))
+        if only in ("all", "stuck"):
+            for folder in ("stuck", "trapped"):
+                for wast in sorted((path / folder).glob("*.wast")):
+                    artifacts.append(describe(wast, "stuck"))
         if only in ("all", "repeat"):
             repeat = path / "repeat"
             directories = [d for d in repeat.iterdir() if d.is_dir()] if repeat.is_dir() else []
@@ -592,11 +593,11 @@ def table(header: list[str], rows: list[list[str]]) -> list[str]:
 
 
 def summarize(rows: list[dict], options, conditions: list[str]) -> str:
-    sources = ["trapped", "repeat"]
+    sources = ["stuck", "repeat"]
     lines = ["Invocation finding triage", ""] + conditions + [""]
     by_source = Counter(row["source"] for row in rows)
     lines.append(
-        f"artifacts: {len(rows)} (trapped {by_source['trapped']}, repeat {by_source['repeat']})"
+        f"artifacts: {len(rows)} (stuck {by_source['stuck']}, repeat {by_source['repeat']})"
     )
     lines.append("")
     verdicts = Counter((row["verdict"], row["source"]) for row in rows)
@@ -654,7 +655,7 @@ def parse_arguments(argv: list[str] | None = None):
         description="Triage invocation-phase findings with the reference interpreter.",
     )
     parser.add_argument("campaigns", nargs="+", type=Path,
-                        help="campaign directories (holding trapped/ and repeat/) or .wast files")
+                        help="campaign directories (holding stuck/ and repeat/) or .wast files")
     parser.add_argument("--wasm-spectec", type=Path,
                         default=os.environ.get("WASM_SPECTEC"),
                         help="use DIR/interpreter/wasm of this wasm-spectec checkout as the "
@@ -664,7 +665,7 @@ def parse_arguments(argv: list[str] | None = None):
                              f"WASM_NTT/{BUNDLED_REFERENCE})")
     parser.add_argument("--out", type=Path,
                         help="output directory (default: CAMPAIGN/triage for one campaign)")
-    parser.add_argument("--only", choices=["all", "trapped", "repeat"], default="all",
+    parser.add_argument("--only", choices=["all", "stuck", "repeat"], default="all",
                         help="which artifacts of a campaign to triage (default: all)")
     parser.add_argument("--jobs", type=int, default=4, help="parallel runs (default: 4)")
     parser.add_argument("--timeout", type=float, default=20.0,
@@ -724,7 +725,7 @@ def main(argv: list[str] | None = None) -> int:
     options = parse_arguments(argv)
     artifacts = collect(options.campaigns, options.only)
     if not artifacts:
-        print("no artifacts under trapped/ or repeat/", file=sys.stderr)
+        print("no artifacts under stuck/, trapped/ or repeat/", file=sys.stderr)
         return 1
     started = time.monotonic()
     with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, options.jobs)) as pool:

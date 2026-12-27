@@ -87,7 +87,8 @@ type storage = {
   dirname_close_miss_p4 : string;
   dirname_welltyped_p4 : string;
   dirname_illtyped_p4 : string;
-  dirname_trapped_wasm : string;
+  dirname_stuck_wasm : string;
+  dirname_completed_wasm : string;
 }
 
 (* Seed for the fuzz campaign *)
@@ -248,7 +249,9 @@ let init_wasm_specenv (spec : spec) (phase : wasm_phase) : wasm_specenv =
   let spec = Sim.SL spec in
   { simulator; printer; spec; phase; tdenv; mixopenv }
 
-let init_storage (dirname_gen : string) : storage =
+(* Validation (and P4) sorts results by what the type system says; the execution
+   phases only keep well-typed modules and sort them by how execution ends. *)
+let init_storage ?(phase = Validation) (dirname_gen : string) : storage =
   Util.Filesys.mkdir dirname_gen;
   let dirname_log = dirname_gen ^ "/log" in
   Util.Filesys.mkdir dirname_log;
@@ -257,11 +260,14 @@ let init_storage (dirname_gen : string) : storage =
   let dirname_close_miss_p4 = dirname_gen ^ "/closemiss" in
   Util.Filesys.mkdir dirname_close_miss_p4;
   let dirname_welltyped_p4 = dirname_gen ^ "/welltyped" in
-  Util.Filesys.mkdir dirname_welltyped_p4;
   let dirname_illtyped_p4 = dirname_gen ^ "/illtyped" in
-  Util.Filesys.mkdir dirname_illtyped_p4;
-  let dirname_trapped_wasm = dirname_gen ^ "/trapped" in
-  Util.Filesys.mkdir dirname_trapped_wasm;
+  let dirname_stuck_wasm = dirname_gen ^ "/stuck" in
+  let dirname_completed_wasm = dirname_gen ^ "/completed" in
+  (match phase with
+  | Validation -> [ dirname_welltyped_p4; dirname_illtyped_p4 ]
+  | Instantiation | Invocation ->
+      [ dirname_stuck_wasm; dirname_completed_wasm ])
+  |> List.iter Util.Filesys.mkdir;
   {
     dirname_gen;
     dirname_log;
@@ -269,15 +275,15 @@ let init_storage (dirname_gen : string) : storage =
     dirname_close_miss_p4;
     dirname_welltyped_p4;
     dirname_illtyped_p4;
-    dirname_trapped_wasm;
+    dirname_stuck_wasm;
+    dirname_completed_wasm;
   }
 
 let directory_for_output_category storage = function
   | Wasm_policy.ValidationValid -> storage.dirname_welltyped_p4
   | Wasm_policy.ValidationInvalid -> storage.dirname_illtyped_p4
-  | Wasm_policy.InitPass -> storage.dirname_welltyped_p4
-  | Wasm_policy.InitFail -> storage.dirname_illtyped_p4
-  | Wasm_policy.InvokeStuck -> storage.dirname_trapped_wasm
+  | Wasm_policy.Stuck -> storage.dirname_stuck_wasm
+  | Wasm_policy.Completed -> storage.dirname_completed_wasm
   | Wasm_policy.CloseMiss -> storage.dirname_close_miss_p4
 
 let init_seed (cover : DCov_multi.t) : seed = { cover }

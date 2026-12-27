@@ -114,11 +114,13 @@ class ReferenceTriageTests(unittest.TestCase):
     def test_outcomes_of_synthetic_artifacts(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             campaign = pathlib.Path(directory) / "campaign"
-            (campaign / "trapped").mkdir(parents=True)
+            (campaign / "stuck").mkdir(parents=True)
+            (campaign / "trapped").mkdir()
             (campaign / "repeat" / "2509").mkdir(parents=True)
-            for outcome, body in CASES.items():
+            for index, (outcome, body) in enumerate(CASES.items()):
                 name = outcome.replace("-", "_") + "_F2P2509S0D1M3T4.wast"
-                (campaign / "trapped" / name).write_text(HEADER + body + FINAL)
+                folder = "stuck" if index % 2 == 0 else "trapped"
+                (campaign / folder / name).write_text(HEADER + body + FINAL)
             (campaign / "repeat" / "2509" / "repeat_F1P2509S0D0M0T1.wast").write_text(
                 HEADER + CASES["reference-trap"] + FINAL.replace("Covered", "Repeat hit")
             )
@@ -132,7 +134,7 @@ class ReferenceTriageTests(unittest.TestCase):
             outcomes = {
                 row["artifact"].split("/")[-1].split("_F2P")[0].replace("_", "-"): row
                 for row in rows
-                if row["source"] == "trapped"
+                if row["source"] == "stuck"
             }
             for outcome in CASES:
                 with self.subTest(outcome=outcome):

@@ -262,14 +262,20 @@ let render (observation : observation) seed mutated_module =
       | Phase.Trapped _
       | Phase.Thrown _ ),
     InstantiationSeed episode,
-    Some Policy.InitPass
+    Some Policy.Completed
   | InstantiationResult (Phase.InitRelationFailed _),
     InstantiationSeed episode,
-    Some Policy.InitFail ->
+    Some Policy.Stuck ->
       Renderer.render_instantiation ~episode ~mutated_module
-  | InvocationResult (Phase.InvokeStuck _), InvocationSeed episode,
-    Some Policy.InvokeStuck ->
-      Renderer.render_invocation ~episode ~mutated_module
+  | InvocationResult (Phase.InvokeStuck _ as result), InvocationSeed episode,
+    Some Policy.Stuck
+  | InvocationResult
+      (( Phase.InvokeReturned _
+       | Phase.InvokeTrapped _
+       | Phase.InvokeThrown _ ) as result),
+    InvocationSeed episode,
+    Some Policy.Completed ->
+      Renderer.render_invocation ~episode ~result ~mutated_module
   | _ -> error "diagnostic or unsupported result cannot be rendered"
 
 let category_of_observation (observation : observation) =
@@ -306,9 +312,8 @@ let recheck env path = function
               Ok
                 (observation (InstantiationResult result) coverage policy)))
   | InvocationSeed _ -> (
-      (* The rendered artifact asserts a trap, which the modified specification
-         under test cannot produce; it is replayed as a bare action to confirm
-         the invocation is still stuck. *)
+      (* Replayed as a bare action, so the invocation is classified again
+         whatever the artifact asserts about it. *)
       match Episode.parse_file path with
       | Error _ as failure -> failure
       | Ok episode -> (

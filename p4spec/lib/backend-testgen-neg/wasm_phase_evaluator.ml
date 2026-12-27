@@ -221,8 +221,12 @@ let evaluate_invocation_with_dangling_and_vdg ?(vdg = true) ~derive env
                     run state (Episode.replayed_commands episode)
                   in
                   session.Runner.set_coverage_enabled true;
-                  ignore
-                    (run state (Episode.observed_commands episode));
+                  observed := None;
+                  (* The script runner treats a trap or an exception as an
+                     error, but the invocation did reach its end. *)
+                  (try
+                     ignore (run state (Episode.observed_commands episode))
+                   with InterpError _ when Option.is_some !observed -> ());
                   match !observed with
                   | Some outputs -> Phase.invocation_result_of_outputs outputs
                   | None ->

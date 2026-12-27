@@ -1,9 +1,8 @@
 type output_category =
   | ValidationValid
   | ValidationInvalid
-  | InitPass
-  | InitFail
-  | InvokeStuck
+  | Stuck
+  | Completed
   | CloseMiss
 
 type emission_policy =

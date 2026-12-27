@@ -4,9 +4,8 @@ module Phase = Wasm_phase
 type output_category =
   | ValidationValid
   | ValidationInvalid
-  | InitPass
-  | InitFail
-  | InvokeStuck
+  | Stuck
+  | Completed
   | CloseMiss
 
 type emission_policy =
@@ -32,9 +31,9 @@ let of_validation_result = function
 
 let of_instantiation_result = function
   | Phase.Instantiated _ | Phase.Trapped _ | Phase.Thrown _ ->
-      { coverage = coverage Multi.Exact true; emission = MainArtifact InitPass }
+      { coverage = coverage Multi.Exact true; emission = MainArtifact Completed }
   | Phase.InitRelationFailed _ ->
-      { coverage = coverage Multi.Likely false; emission = MainArtifact InitFail }
+      { coverage = coverage Multi.Likely false; emission = MainArtifact Stuck }
   | Phase.TargetRejected _ | Phase.ImportResolutionFailed _ ->
       { coverage = None; emission = DiagnosticOnly }
 
@@ -42,16 +41,12 @@ let of_invocation_result = function
   (* The invocation ran out of applicable rules: the outcome this phase looks
      for. Not a close-miss seed, since seeds are programs that return values. *)
   | Phase.InvokeStuck _ ->
+      { coverage = coverage Multi.Exact false; emission = MainArtifact Stuck }
+  (* The invocation reached its end. A new hit here is a premise that failed in
+     one rule while another rule applied. *)
+  | Phase.InvokeReturned _ | Phase.InvokeTrapped _ | Phase.InvokeThrown _ ->
       { coverage = coverage Multi.Exact false;
-        emission = MainArtifact InvokeStuck }
-  (* The invocation produced an outcome, so the specification was not stuck.
-     Even a new dangling hit here only means a rule the interpreter backtracked
-     out of, which is not what this phase reports. *)
-  | Phase.InvokeReturned _ | Phase.InvokeTrapped _ ->
-      { coverage = None; emission = DiagnosticOnly }
-  (* Rendering an exception outcome needs the sidecar artifact pair that the
-     instantiation phase uses; unsupported here. *)
-  | Phase.InvokeThrown _ -> { coverage = None; emission = DiagnosticOnly }
+        emission = MainArtifact Completed }
   | Phase.NotInvoked result -> (
       match result with
       | Phase.Instantiated _ ->

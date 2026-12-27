@@ -1,4 +1,5 @@
 module Episode = Wasm_episode
+module Phase = Wasm_phase
 module Sexpr = Wasm_interpreter.Sexpr
 
 let module_sexpr ~is_definition module_var
@@ -40,29 +41,35 @@ let prefix_and_target (episode : Episode.t) mutated_module =
 let render_instantiation ~episode ~mutated_module =
   Result.map (String.concat "\n") (prefix_and_target episode mutated_module)
 
-(* A finding is a program the specification could not execute, so there is no
-   return value to assert. It is emitted as assert_trap: that is what a complete
-   semantics does with the same program, which is what makes the discrepancy
-   checkable against the unmodified specification. *)
-let render_invocation ~(episode : Episode.t) ~mutated_module =
+(* A stuck invocation has no outcome to assert. It is emitted as assert_trap:
+   that is what a complete semantics does with the same program, which is what
+   makes the discrepancy checkable against the unmodified specification. *)
+let assertion_of_result result action =
+  match result with
+  | Phase.InvokeStuck _ | Phase.InvokeTrapped _ ->
+      Sexpr.Node
+        ( "assert_trap",
+          [ action; Sexpr.Atom (Wasm_interpreter.Arrange.string "") ] )
+  | Phase.InvokeThrown _ -> Sexpr.Node ("assert_exception", [ action ])
+  | Phase.InvokeReturned _ | Phase.NotInvoked _ -> action
+
+let render_invocation ~(episode : Episode.t) ~result ~mutated_module =
   let replayed =
     match List.rev episode.invocations with
     | [] -> []
     | _ :: earlier -> raw_texts (List.rev earlier)
   in
-  let trapping =
+  let observed =
     Episode.observed_commands episode
     |> List.filter_map (fun (command : Wasm_interpreter.Script.command) ->
            match command.it with
            | Wasm_interpreter.Script.Action act ->
                Some
-                 (Sexpr.Node
-                    ( "assert_trap",
-                      [ Wasm_interpreter.Arrange.action `Textual act;
-                        Sexpr.Atom (Wasm_interpreter.Arrange.string "") ] ))
+                 (assertion_of_result result
+                    (Wasm_interpreter.Arrange.action `Textual act))
            | _ -> None)
   in
   Result.map
     (fun texts ->
-      String.concat "\n" (texts @ replayed @ [ render_sexprs trapping ]))
+      String.concat "\n" (texts @ replayed @ [ render_sexprs observed ]))
     (prefix_and_target episode mutated_module)
