@@ -2,24 +2,17 @@
 
     A dangling premise normally stops being a fuzzing target once it is hit.
     With repeat collection on, a premise stays a target after its first hit
-    until [hits] more distinct stuck programs have been kept for it, or until
-    [fuel] fuels have passed since the first hit: the visit that hit it goes
-    on, and each later fuel revisits it once. Repeat programs never change the
-    campaign coverage. *)
-
-type options = {
-  hits : int;  (** repeat programs kept per premise; 0 turns collection off *)
-  fuel : int option;
-      (** fuels after the first hit during which the premise is revisited;
-          [None] revisits it until [hits] is reached *)
-}
-
-val default_options : options
+    until [hits] more distinct stuck programs have been kept for it: the visit
+    that hit it goes on, and each later fuel revisits it once. Repeat programs
+    never change the campaign coverage. *)
 
 type t
 
-val create : options -> t
-val options : t -> options
+val create : hits:int -> t
+(** [hits] is the number of repeat programs kept per premise; 0 turns
+    collection off. *)
+
+val hits : t -> int
 val enabled : t -> bool
 
 val record_first_hit :
@@ -31,8 +24,8 @@ val record_first_hit :
 
 val tracked : t -> iid:int -> bool
 
-val wants : t -> iid:int -> fuel:int -> bool
-(** Whether a hit premise should still be fuzzed during [fuel]. *)
+val wants : t -> iid:int -> bool
+(** Whether a hit premise should still be fuzzed. *)
 
 val targets : t -> fuel:int -> (int * string list) list
 (** The premises to revisit during [fuel]: those that {!wants} and were first

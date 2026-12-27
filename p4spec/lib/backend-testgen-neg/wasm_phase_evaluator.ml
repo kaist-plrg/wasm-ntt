@@ -5,7 +5,6 @@ module Episode = Wasm_episode
 module Harness = Wasm_interface.Script_harness
 module Phase = Wasm_phase
 module Sim = Runtime.Sim.Signature
-module DCov = Coverage.Dangling.Single
 module Dep = Runtime.Testgen_neg.Dep
 
 type env = {
@@ -147,12 +146,11 @@ let invoke (session : Runner.vdg_session) env state ~earlier ~last =
 
 (* Runs steps 1 to 3, then [run] on what [Init_with_store_ok] takes. [rejected]
    turns the reason a target never gets that far into a result. *)
-let run_target ?(check_target = true) ~vdg ~derive ~rejected ~run env episode
-    mutated_target =
+let run_target ~vdg ~derive ~rejected ~run env episode mutated_target =
   try
     let* state, target = Episode.prepare env.runtime episode mutated_target in
     let init_inputs =
-      let* () = if check_target then validate_target env target else Ok () in
+      let* () = validate_target env target in
       let* imports = resolve_target_imports state target in
       Ok [ state.Harness.store; target.value; imports ]
     in
@@ -171,8 +169,8 @@ let run_target ?(check_target = true) ~vdg ~derive ~rejected ~run env episode
         (Phase.HarnessFailure
            (no_region, "integer conversion overflow while running the target"))
 
-let evaluate_instantiation ?check_target ?(vdg = false) ?(derive = false) =
-  run_target ?check_target ~vdg ~derive ~rejected:Fun.id
+let evaluate_instantiation ?(vdg = false) ?(derive = false) =
+  run_target ~vdg ~derive ~rejected:Fun.id
     ~run:(fun session _state init_inputs -> instantiate session init_inputs)
 
 (* The dependency graph spans steps 4 to 6 although only step 6 is measured: a
@@ -198,65 +196,3 @@ let evaluate_invocation ?(vdg = false) ?(derive = false) env episode =
   run_target ~vdg ~derive
     ~rejected:(fun reason -> Phase.NotInvoked reason)
     ~run env episode
-
-type invocation_observation = {
-  command_index : int;
-  relation : string;
-  coverage : DCov.t;
-}
-
-let observe_invocation_with_dangling env
-    (episode : Episode.t) ~on_observation =
-  if Inst.Hook.is_active () then
-    Error
-      (Phase.HarnessFailure
-         (no_region, "instrumentation handler leaked from an earlier run"))
-  else (
-    Wasm_interface.Builtin_hooks.init ();
-    try
-      let state =
-        Harness.run_commands env.runtime (Harness.initial_state ())
-          (Episode.prefix_commands episode)
-      in
-      let root =
-        Episode.mutation_root (Episode.target_value episode)
-      in
-      let run_group state (group : Episode.source_group) =
-        let observations = ref [] in
-        let eval_relation ~relname inputs =
-          if
-            String.equal relname "Init_with_store_ok"
-            || String.equal relname "Invoke"
-          then
-            let relation_result, coverage =
-              Runner.eval_rel_with_dangling ~simulator:env.simulator
-                ~spec:env.spec ~root ~relname ~inputs
-            in
-            match relation_result with
-            | Pass outputs ->
-                observations :=
-                  { command_index = group.ordinal + 1; relation = relname; coverage }
-                  :: !observations;
-                outputs
-            | Fail (at, message) ->
-                error_interp at (relname ^ " failed: " ^ message)
-          else Harness.eval_dynamic_rel env.runtime relname inputs
-        in
-        let state =
-          Harness.run_commands ~eval_relation env.runtime state group.commands
-        in
-        List.rev !observations |> List.iter on_observation;
-        state
-      in
-      let state =
-        List.fold_left run_group state episode.target_groups
-      in
-      ignore (List.fold_left run_group state episode.invocations);
-      Ok ()
-    with
-    | InterpError (at, message) ->
-        Error (Phase.HarnessFailure (at, message))
-    | Z.Overflow ->
-        Error
-          (Phase.HarnessFailure
-             (no_region, "integer conversion overflow during invocation boot")))

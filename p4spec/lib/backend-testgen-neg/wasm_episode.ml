@@ -290,25 +290,6 @@ let parse_instantiation_file filename =
   | group :: _ ->
       episode_error group.region "final command is not an instantiation driver"
 
-let parse_observation_file ~prefix_paths filename =
-  let* prefixes = map_result parse_groups prefix_paths in
-  let* groups = parse_groups filename in
-  match List.rev groups with
-  | [] -> file_error filename "script contains no commands"
-  | target_group :: earlier -> (
-      match (last_command target_group).it with
-      | Script.Assertion { it = Script.AssertInvalid (definition, _); _ } ->
-          let* target_entry = decode_definition definition in
-          Ok
-            { prefix = List.concat prefixes @ List.rev earlier;
-              target_groups = [ target_group ];
-              target_module_var = None;
-              target_entry;
-              invocations = [] }
-      | _ ->
-          episode_error target_group.region
-            "final command is not assert_invalid")
-
 let commands_of_groups groups =
   List.concat_map (fun group -> group.commands) groups
 

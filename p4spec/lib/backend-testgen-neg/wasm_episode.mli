@@ -25,8 +25,6 @@ val parse_file : string -> (t, Wasm_phase.phase_error) result
 (* [parse_file] for a seed that must end with its target. *)
 val parse_instantiation_file : string -> (t, Wasm_phase.phase_error) result
 
-val parse_observation_file :
-  prefix_paths:string list -> string -> (t, Wasm_phase.phase_error) result
 val copy_artifact :
   src_wast:string -> dst_wast:string -> (unit, Wasm_phase.phase_error) result
 val move_artifact :

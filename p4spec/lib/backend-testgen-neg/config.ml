@@ -97,10 +97,6 @@ type seed = { mutable cover : DCov_multi.Cover.t }
 
 (* Configuration for the fuzz campaign *)
 
-type wasm_focus = { iid : iid; filename_wasm : string }
-
-type wasm_budget = WasmFuel of int | WasmTimeout of int
-
 type t = {
   rand : int;
   modes : Modes.t;
@@ -115,7 +111,6 @@ type tw = {
   specenv : wasm_specenv;
   storage : storage;
   seed : seed;
-  focus : wasm_focus option;
   (* Dangling premises to fuzz; empty means all *)
   targets : IIdSet.t;
   mutation : Mutate.options;
@@ -296,11 +291,10 @@ let init (randseed : int option) (modes : Modes.t) (specenv : specenv)
   Random.init rand;
   { rand; modes; specenv; storage; seed }
 
-let initw ?(focus : wasm_focus option = None)
-    ?(targets : IIdSet.t = IIdSet.empty)
+let initw ?(targets : IIdSet.t = IIdSet.empty)
     ?(mutation : Mutate.options = Mutate.default_options)
-    ?(repeat : Wasm_repeat.options = Wasm_repeat.default_options)
-    ?(candidate_timeout : int = 0) (randseed : int option) (modes : Modes.t)
+    ?(repeat_hits : int = 0) ?(candidate_timeout : int = 0)
+    (randseed : int option) (modes : Modes.t)
     (specenv : wasm_specenv) (storage : storage) (seed : seed) : tw =
   let rand = Option.value ~default:2026 randseed in
   Random.init rand;
@@ -310,10 +304,9 @@ let initw ?(focus : wasm_focus option = None)
     specenv;
     storage;
     seed;
-    focus;
     targets;
     mutation;
-    repeat = Wasm_repeat.create repeat;
+    repeat = Wasm_repeat.create ~hits:repeat_hits;
     candidate_timeout;
   }
 

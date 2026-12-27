@@ -35,9 +35,7 @@ val evaluate_validation_with_dangling_and_vdg :
 
    [vdg] also returns the dependency graph, which only seeds need. *)
 
-(* [check_target] (default true) rejects a target that [Module_ok] rejects. *)
 val evaluate_instantiation :
-  ?check_target:bool ->
   ?vdg:bool ->
   ?derive:bool ->
   env ->
@@ -58,18 +56,6 @@ val evaluate_invocation :
     Runtime.Testgen_neg.Dep.Graph.t option,
     Wasm_phase.phase_error )
   result
-
-type invocation_observation = {
-  command_index : int;
-  relation : string;
-  coverage : Coverage.Dangling.Single.t;
-}
-
-val observe_invocation_with_dangling :
-  env ->
-  Wasm_episode.t ->
-  on_observation:(invocation_observation -> unit) ->
-  (unit, Wasm_phase.phase_error) result
 
 val check_validation_expectation :
   Wasm_interface.Parse.expectation ->

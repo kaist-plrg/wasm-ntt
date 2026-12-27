@@ -865,10 +865,7 @@ let wasm_run_testgen_command =
      and phase =
        flag "-phase" (required wasm_testgen_phase_arg)
          ~doc:"PHASE validation, instantiation or invocation"
-     and fuel = flag "-fuel" (optional int) ~doc:"fuel for test generation"
-     and timeout =
-       flag "-timeout" (optional int)
-         ~doc:"seconds to run focused Wasm test generation"
+     and fuel = flag "-fuel" (required int) ~doc:"fuel for test generation"
      and gendir =
        flag "-gen-dir" (required string)
          ~doc:"directory for generated wasm programs"
@@ -880,12 +877,6 @@ let wasm_run_testgen_command =
        flag "-seed" (optional int) ~doc:"seed for random number generator"
      and bootdir =
        flag "-boot-dir" (optional string) ~doc:"seed wasm directory for boot"
-     and boot_observe_dirs =
-       flag "-boot-observe-dir" (listed string)
-         ~doc:"DIR observation-only Wasm directory for instantiation cold boot"
-     and boot_invoke_dirs =
-       flag "-boot-invoke-dir" (listed string)
-         ~doc:"DIR invocation-only Wasm directory for instantiation cold boot"
      and path_boot =
        flag "-boot-file" (optional string) ~doc:"coverage file for boot"
      and random = flag "-random" no_arg ~doc:"randomize AST selection"
@@ -895,14 +886,6 @@ let wasm_run_testgen_command =
      and strict =
        flag "-strict" no_arg
          ~doc:"cover a new dangling only if it was intended by a mutation"
-     and pid =
-       flag "-pid" (optional int)
-         ~doc:"legacy spelling for the dangling instruction id to close-miss"
-     and filename_wasm =
-       flag "-w" (optional string) ~doc:"Wasm program to close-miss with"
-     and focus =
-       flag "-focus" no_arg
-         ~doc:"focus on one dangling id and its close-missing Wasm program"
      and targets =
        flag "-target"
          (optional
@@ -920,11 +903,6 @@ let wasm_run_testgen_command =
            "N keep fuzzing a dangling premise after its first hit until N more \
             distinct stuck programs are kept for it under repeat/ (invocation \
             phase; off by default)"
-     and repeat_fuel =
-       flag "-repeat-fuel" (optional int)
-         ~doc:
-           "R stop repeat collection for a premise R fuels after its first hit \
-            (requires -repeat-hits)"
      and timeout_candidate =
        flag "-timeout-candidate" (optional int)
          ~doc:
@@ -959,28 +937,6 @@ let wasm_run_testgen_command =
                  (CommandError
                     "Error: should specify either -boot-dir or -boot-file")
          in
-         if boot_observe_dirs <> [] && phase <> Backend_testgen_neg.Config.Instantiation
-         then
-           raise
-             (CommandError
-                "Error: -boot-observe-dir is only valid with -phase instantiation");
-         if boot_invoke_dirs <> [] && phase <> Backend_testgen_neg.Config.Instantiation
-         then
-           raise
-             (CommandError
-                "Error: -boot-invoke-dir is only valid with -phase instantiation");
-         (match (boot_observe_dirs, bootmode) with
-         | _ :: _, Backend_testgen_neg.Modes.Warm _ ->
-             raise
-               (CommandError
-                  "Error: -boot-observe-dir requires cold boot with -boot-dir")
-         | _ -> ());
-         (match (boot_invoke_dirs, bootmode) with
-         | _ :: _, Backend_testgen_neg.Modes.Warm _ ->
-             raise
-               (CommandError
-                  "Error: -boot-invoke-dir requires cold boot with -boot-dir")
-         | _ -> ());
          let mutationmode =
            if random then Backend_testgen_neg.Modes.Random
            else if hybrid then Backend_testgen_neg.Modes.Hybrid
@@ -990,25 +946,9 @@ let wasm_run_testgen_command =
            if strict then Backend_testgen_neg.Modes.Strict
            else Backend_testgen_neg.Modes.Relaxed
          in
-         let focus =
-           match (focus, pid, filename_wasm) with
-           | true, Some iid, Some filename_wasm ->
-               Some Backend_testgen_neg.Config.{ iid; filename_wasm }
-           | true, _, _ ->
-               raise
-                 (CommandError "Error: -focus requires both -pid and -w")
-           | false, None, None -> None
-           | false, _, _ ->
-               raise
-                 (CommandError
-                    "Error: -pid and -w are only valid with -focus")
-         in
          let targets =
            Option.value ~default:[] targets |> Domain.Lib.IIdSet.of_list
          in
-         if (not (Domain.Lib.IIdSet.is_empty targets)) && Option.is_some focus
-         then
-           raise (CommandError "Error: -target cannot be combined with -focus");
          let unknown =
            Domain.Lib.IIdSet.diff targets
              (Coverage.Dangling.Multi.Cover.dom
@@ -1021,49 +961,19 @@ let wasm_run_testgen_command =
                    "Error: -target %s: no such dangling premise in this \
                     specification"
                    (Backend_testgen_neg.Gen.string_of_iids unknown)));
-         let budget =
-           match (fuel, timeout, focus) with
-           | Some _, Some _, _ ->
-               raise
-                 (CommandError
-                    "Error: should specify only one of -fuel or -timeout")
-           | Some fuel, None, _ ->
-               if fuel < 0 then
-                 raise (CommandError "Error: -fuel should be non-negative")
-               else Backend_testgen_neg.Config.WasmFuel fuel
-           | None, Some timeout, Some _ ->
-               if timeout <= 0 then
-                 raise (CommandError "Error: -timeout should be positive")
-               else Backend_testgen_neg.Config.WasmTimeout timeout
-           | None, Some _, None ->
-               raise
-                 (CommandError "Error: -timeout is only valid with -focus")
-           | None, None, _ ->
-               raise
-                 (CommandError
-                    "Error: should specify either -fuel or -timeout")
-         in
-         let repeat =
-           match (repeat_hits, repeat_fuel) with
-           | None, None -> Backend_testgen_neg.Wasm_repeat.default_options
-           | None, Some _ ->
-               raise
-                 (CommandError "Error: -repeat-fuel requires -repeat-hits")
-           | Some hits, _ when hits <= 0 ->
+         if fuel < 0 then
+           raise (CommandError "Error: -fuel should be non-negative");
+         let repeat_hits =
+           match repeat_hits with
+           | None -> 0
+           | Some hits when hits <= 0 ->
                raise (CommandError "Error: -repeat-hits should be positive")
-           | Some _, Some fuel when fuel < 0 ->
-               raise
-                 (CommandError "Error: -repeat-fuel should be non-negative")
-           | Some hits, fuel ->
+           | Some hits ->
                if phase <> Backend_testgen_neg.Config.Invocation then
                  raise
                    (CommandError
                       "Error: -repeat-hits is only valid with -phase invocation");
-               if Option.is_some focus then
-                 raise
-                   (CommandError
-                      "Error: -repeat-hits cannot be combined with -focus");
-               Backend_testgen_neg.Wasm_repeat.{ hits; fuel }
+               hits
          in
          let candidate_timeout =
            match timeout_candidate with
@@ -1077,10 +987,9 @@ let wasm_run_testgen_command =
            Backend_testgen_neg.Wasm_coverage_metadata.spec_identity_of_files
              paths_spec
          in
-         Backend_testgen_neg.Gen.wasm_fuzzer ~switches ~targets ~repeat
-           ~candidate_timeout ~spec_identity budget spec_sl phase gendir
-           name_campaign randseed logmode bootmode boot_observe_dirs
-           boot_invoke_dirs mutationmode covermode focus
+         Backend_testgen_neg.Gen.wasm_fuzzer ~switches ~targets ~repeat_hits
+           ~candidate_timeout ~spec_identity fuel spec_sl phase gendir
+           name_campaign randseed logmode bootmode mutationmode covermode
        with
        | CommandError msg -> Format.printf "%s\n" msg
        | ParseError (at, msg)

@@ -678,8 +678,6 @@ let find_interestingw ~record_close_misses (config : Config.tw)
     config.seed.cover
     (IIdSet.empty, IIdSet.empty)
 
-exception Focus_timeout
-
 let phase_error_message = Boot.string_of_phase_error
 
 let log_candidate_error (config : Config.tw) (log : Logger.t) prefix error =
@@ -910,7 +908,7 @@ let keep_repeatw (fuel : int) (iid : iid) (idx_seed : int)
                     error
               | Ok () ->
                   let kept = Wasm_repeat.commit config.repeat ~iid ~digest in
-                  let quota = (Wasm_repeat.options config.repeat).hits in
+                  let quota = Wasm_repeat.hits config.repeat in
                   append_repeat_manifest config
                     [ ("iid", `Int iid);
                       ("fuel", `Int fuel);
@@ -1185,9 +1183,9 @@ let classify_mutationw (fuel : int) (iid : iid) (idx_seed : int)
 
 (* A premise is fuzzed while it is a miss, or while repeat collection still
    wants programs for it after its first hit *)
-let targetingw (config : Config.tw) ~(fuel : int) (iid : iid) : bool =
+let targetingw (config : Config.tw) (iid : iid) : bool =
   DCov_multi.is_miss config.seed.cover iid
-  || Wasm_repeat.wants config.repeat ~iid ~fuel
+  || Wasm_repeat.wants config.repeat ~iid
 
 let fuzz_mutationw (fuel : int) (iid : iid) (idx_seed : int)
     (strategy : string) (idx_method : int) (trials : int ref)
@@ -1219,7 +1217,7 @@ let fuzz_mutationw (fuel : int) (iid : iid) (idx_seed : int)
   List.iteri
     (fun idx_mutation (kind, value_source, value_mutated) ->
       if
-        !trials < Config.trials_seed && targetingw config ~fuel iid
+        !trials < Config.trials_seed && targetingw config iid
       then (
         trials := !trials + 1;
         F.asprintf "[Source] %s\n" (Sl.Print.string_of_value value_source)
@@ -1241,7 +1239,7 @@ let fuzz_derivationsw (fuel : int) (iid : iid) (idx_seed : int)
   List.iteri
     (fun idx_derivation (vid_source, depth) ->
       if
-        !trials < Config.trials_seed && targetingw config ~fuel iid
+        !trials < Config.trials_seed && targetingw config iid
       then
         fuzz_mutationw fuel iid idx_seed "Derive" idx_derivation trials config
           log query dirname_gen_tmp path_wasm (Some depth) vdg seed
@@ -1264,7 +1262,7 @@ let fuzz_derivations_boundedw (fuel : int) (iid : iid) (idx_seed : int)
     |> Logger.log config.modes.logmode log;
     let trials = ref 0 in
     while
-      !trials < Config.trials_seed && targetingw config ~fuel iid
+      !trials < Config.trials_seed && targetingw config iid
     do
       fuzz_derivationsw fuel iid idx_seed trials config log query
         dirname_gen_tmp path_wasm vdg seed derivations_source
@@ -1277,7 +1275,7 @@ let fuzz_randomsw (fuel : int) (iid : iid) (idx_seed : int)
   List.iteri
     (fun idx_random vid_source ->
       if
-        !trials < Config.trials_seed && targetingw config ~fuel iid
+        !trials < Config.trials_seed && targetingw config iid
       then
         fuzz_mutationw fuel iid idx_seed "Random" idx_random trials config log
           query dirname_gen_tmp path_wasm None vdg seed vid_source)
@@ -1298,7 +1296,7 @@ let fuzz_randoms_boundedw (fuel : int) (iid : iid) (idx_seed : int)
     |> Logger.log config.modes.logmode log;
     let trials = ref 0 in
     while
-      !trials < Config.trials_seed && targetingw config ~fuel iid
+      !trials < Config.trials_seed && targetingw config iid
     do
       fuzz_randomsw fuel iid idx_seed trials config log query dirname_gen_tmp
         path_wasm vdg seed vids_source
@@ -1435,31 +1433,19 @@ let fuzz_seedw (fuel : int) (iid : iid) (idx_seed : int) (config : Config.tw)
     hits total coverage
   |> Logger.log config.modes.logmode log
 
-let fuzz_seedsw ?(deadline : float option) (fuel : int) (iid : iid)
-    (config : Config.tw) (log : Logger.t) (query : Query.t)
-    (dirname_gen_tmp : string) (paths_wasm : string list) : unit =
+let fuzz_seedsw (fuel : int) (iid : iid) (config : Config.tw)
+    (log : Logger.t) (query : Query.t) (dirname_gen_tmp : string)
+    (paths_wasm : string list) : unit =
   List.iteri
     (fun idx_seed path_wasm ->
-      if targetingw config ~fuel iid then (
-        let timeout_seed =
-          match deadline with
-          | None -> Config.timeout_seed
-          | Some deadline ->
-              let remaining = deadline -. Unix.gettimeofday () in
-              if remaining <= 0.0 then raise Focus_timeout;
-              min Config.timeout_seed
-                (max 1 (remaining |> ceil |> int_of_float))
-        in
+      if targetingw config iid then (
         let signal_previous =
           Sys.signal Sys.sigalrm
             (Sys.Signal_handle (fun _ ->
                  if !candidate_timer_armed then (
                    candidate_timer_armed := false;
                    raise Candidate_timeout)
-                 else
-                   match deadline with
-                   | None -> raise Timeout
-                   | Some _ -> raise Focus_timeout))
+                 else raise Timeout))
         in
         Fun.protect
           ~finally:(fun () ->
@@ -1470,8 +1456,8 @@ let fuzz_seedsw ?(deadline : float option) (fuel : int) (iid : iid)
           (fun () ->
             Boot.with_wasm_interrupt (fun () ->
                 seed_deadline :=
-                  Unix.gettimeofday () +. float_of_int timeout_seed;
-                Unix.alarm timeout_seed |> ignore;
+                  Unix.gettimeofday () +. float_of_int Config.timeout_seed;
+                Unix.alarm Config.timeout_seed |> ignore;
                 try
                   fuzz_seedw fuel iid idx_seed config log query dirname_gen_tmp
                     path_wasm
@@ -1481,9 +1467,8 @@ let fuzz_seedsw ?(deadline : float option) (fuel : int) (iid : iid)
                   |> Logger.warn config.modes.logmode log))))
     paths_wasm
 
-let fuzz_danglingw ?(deadline : float option) (fuel : int) (iid : iid)
-    (config : Config.tw) (log : Logger.t) (query : Query.t)
-    (paths_wasm : string list) : unit =
+let fuzz_danglingw (fuel : int) (iid : iid) (config : Config.tw)
+    (log : Logger.t) (query : Query.t) (paths_wasm : string list) : unit =
   F.asprintf "[F %d] [P %d] Targeting dangling %d" fuel iid iid
   |> Logger.log config.modes.logmode log;
   let dirname_gen_tmp =
@@ -1491,77 +1476,48 @@ let fuzz_danglingw ?(deadline : float option) (fuel : int) (iid : iid)
     ^ string_of_int iid
   in
   Util.Filesys.mkdir dirname_gen_tmp;
-  let paths_wasm =
-    match config.focus with
-    | Some focus when focus.iid = iid ->
-        F.asprintf "[F %d] [P %d] Focus mode using seed %s" fuel iid
-          focus.filename_wasm
-        |> Logger.log config.modes.logmode log;
-        [ focus.filename_wasm ]
-    | _ -> Rand.random_sample Config.samples_close_miss paths_wasm
-  in
+  let paths_wasm = Rand.random_sample Config.samples_close_miss paths_wasm in
   Fun.protect
     ~finally:(fun () -> Util.Filesys.rmdirw dirname_gen_tmp)
     (fun () ->
       try
-        fuzz_seedsw ?deadline fuel iid config log query dirname_gen_tmp
-          paths_wasm
+        fuzz_seedsw fuel iid config log query dirname_gen_tmp paths_wasm
       with
-      | Focus_timeout as err -> raise err
       | Sys.Break as err -> raise err
       | err ->
           F.asprintf "[F %d] [P %d] Unexpected error occurred : %s" fuel iid
             (Printexc.to_string err)
           |> Logger.warn config.modes.logmode log)
 
-let fuzz_danglingsw ?(deadline : float option) (fuel : int)
-    (config : Config.tw) (log : Logger.t) (query : Query.t) : unit =
-  match config.focus with
-  | Some focus -> (
-      match DCov_multi.Cover.find_opt focus.iid config.seed.cover with
-      | None ->
-          F.asprintf "[F %d] [P %d] Focus target is not in seed coverage" fuel
-            focus.iid
-          |> Logger.warn config.modes.logmode log
-      | Some branch -> (
-          match branch.status with
-          | Hit _ ->
-              F.asprintf "[F %d] [P %d] Focus target is already hit" fuel
-                focus.iid
-              |> Logger.log config.modes.logmode log
-          | Miss _ ->
-              fuzz_danglingw ?deadline fuel focus.iid config log query
-                [ focus.filename_wasm ]))
-  | None ->
-      let iids =
-        DCov_multi.Cover.dom config.seed.cover
-        |> IIdSet.filter (Config.is_target config)
-      in
-      IIdSet.iter
-        (fun iid ->
-          let branch = DCov_multi.Cover.find iid config.seed.cover in
-          match branch.status with
-          | Hit _ -> ()
-          | Miss [] -> ()
-          | Miss paths_wasm ->
-              fuzz_danglingw ?deadline fuel iid config log query paths_wasm)
-        iids;
-      (* Premises hit in earlier fuels are revisited until their quota or
-         window runs out. They come after every miss, so new coverage keeps
-         priority within a fuel. *)
-      List.iter
-        (fun (iid, seeds) ->
-          F.asprintf
-            "[F %d] [P %d] [REPEAT] Retargeting hit dangling %d (kept %d/%d)"
-            fuel iid iid
-            (Wasm_repeat.saved config.repeat ~iid)
-            (Wasm_repeat.options config.repeat).hits
-          |> Logger.log config.modes.logmode log;
-          fuzz_danglingw ?deadline fuel iid config log query seeds)
-        (Wasm_repeat.targets config.repeat ~fuel)
+let fuzz_danglingsw (fuel : int) (config : Config.tw) (log : Logger.t)
+    (query : Query.t) : unit =
+  let iids =
+    DCov_multi.Cover.dom config.seed.cover
+    |> IIdSet.filter (Config.is_target config)
+  in
+  IIdSet.iter
+    (fun iid ->
+      let branch = DCov_multi.Cover.find iid config.seed.cover in
+      match branch.status with
+      | Hit _ -> ()
+      | Miss [] -> ()
+      | Miss paths_wasm -> fuzz_danglingw fuel iid config log query paths_wasm)
+    iids;
+  (* Premises hit in earlier fuels are revisited until their quota runs out.
+     They come after every miss, so new coverage keeps priority within a
+     fuel. *)
+  List.iter
+    (fun (iid, seeds) ->
+      F.asprintf
+        "[F %d] [P %d] [REPEAT] Retargeting hit dangling %d (kept %d/%d)" fuel
+        iid iid
+        (Wasm_repeat.saved config.repeat ~iid)
+        (Wasm_repeat.hits config.repeat)
+      |> Logger.log config.modes.logmode log;
+      fuzz_danglingw fuel iid config log query seeds)
+    (Wasm_repeat.targets config.repeat ~fuel)
 
-let fuzz_loopw_once ?(deadline : float option) (fuel : int)
-    (config : Config.tw) : unit =
+let fuzz_loopw_once (fuel : int) (config : Config.tw) : unit =
   let logname = F.asprintf "%s/fuel%d.log" config.storage.dirname_log fuel in
   let log = Logger.init logname in
   let queryname =
@@ -1575,7 +1531,7 @@ let fuzz_loopw_once ?(deadline : float option) (fuel : int)
     (fun () ->
       F.asprintf "[F %d] Start fuzzing loop" fuel
       |> Logger.log config.modes.logmode log;
-      fuzz_danglingsw ?deadline fuel config log query;
+      fuzz_danglingsw fuel config log query;
       let total, hits, coverage = DCov_multi.measure_coverage config.seed.cover in
       F.asprintf "[F %d] End fuzzing loop with coverage %d/%d (%.2f%%)" fuel hits
         total coverage
@@ -1585,46 +1541,11 @@ let fuzz_loopw_once ?(deadline : float option) (fuel : int)
           (Wasm_repeat.total_saved config.repeat)
         |> Logger.log config.modes.logmode log)
 
-let focus_target_hit (config : Config.tw) : bool =
-  match config.focus with
-  | None -> false
-  | Some focus -> (
-      match DCov_multi.Cover.find_opt focus.iid config.seed.cover with
-      | None -> false
-      | Some branch -> (
-          match branch.status with Hit _ -> true | Miss _ -> false))
-
 let rec fuzz_loopw (fuel : int) (config : Config.tw) : Config.tw =
   if fuel = 0 then config
   else (
     fuzz_loopw_once fuel config;
-    if focus_target_hit config then config else fuzz_loopw (fuel - 1) config)
-
-let fuzz_loopw_until (timeout : int) (config : Config.tw) : Config.tw =
-  let started_at = Unix.gettimeofday () in
-  let deadline = started_at +. float_of_int timeout in
-  let logname = F.asprintf "%s/timeout.log" config.storage.dirname_log in
-  let log = Logger.init logname in
-  Fun.protect
-    ~finally:(fun () -> Logger.close log)
-    (fun () ->
-      F.asprintf "[TIMEOUT] Start focused fuzzing for %d seconds" timeout
-      |> Logger.log config.modes.logmode log;
-      let rec loop fuel =
-        if Unix.gettimeofday () >= deadline then ("timeout reached", fuel - 1)
-        else if focus_target_hit config then ("focus target hit", fuel - 1)
-        else
-          try
-            fuzz_loopw_once ~deadline fuel config;
-            loop (fuel + 1)
-          with Focus_timeout -> ("timeout reached", fuel)
-      in
-      let reason, attempts = loop 1 in
-      let elapsed = Unix.gettimeofday () -. started_at in
-      F.asprintf "[TIMEOUT] Stop focused fuzzing: %s after %d attempts (%.2fs)"
-        reason attempts elapsed
-      |> Logger.log config.modes.logmode log;
-      config)
+    fuzz_loopw (fuel - 1) config)
 
 (* Splicing harvests declarations from the cold boot seeds; it is skipped
    when every splice kind is disabled, so such runs stay identical to runs
@@ -1714,17 +1635,14 @@ let log_targets (modes : Modes.t) (log : Logger.t) (targets : IIdSet.t)
 
 let wasm_fuzzer_init ?(switches : Mutate.switches = Mutate.all_on)
     ?(targets : IIdSet.t = IIdSet.empty)
-    ?(repeat : Wasm_repeat.options = Wasm_repeat.default_options)
-    ?(candidate_timeout : int = 0) ~(spec_identity : Metadata.spec_identity)
+    ?(repeat_hits : int = 0) ?(candidate_timeout : int = 0)
+    ~(spec_identity : Metadata.spec_identity)
     (spec : spec) (phase : Config.wasm_phase)
     (dirname_gen : string)
     (name_campaign : string option) (randseed : int option)
     (logmode : Modes.logmode) (bootmode : Modes.bootmode)
-    (boot_observe_dirs : string list)
-    (boot_invoke_dirs : string list)
     (mutationmode : Modes.mutationmode) (covermode : Modes.covermode)
-    (focus : Config.wasm_focus option) (budget : Config.wasm_budget) :
-    Config.tw = (* log/, query/, closemiss/ 와 phase별 결과 폴더(welltyped/, illtyped/ 또는 stuck/, completed/)를 만들고 boot.coverage를 기록 *)
+    (fuel : int) : Config.tw = (* log/, query/, closemiss/ 와 phase별 결과 폴더(welltyped/, illtyped/ 또는 stuck/, completed/)를 만들고 boot.coverage를 기록 *)
   let name_campaign =
     match name_campaign with
     | Some name_campaign -> name_campaign
@@ -1744,7 +1662,7 @@ let wasm_fuzzer_init ?(switches : Mutate.switches = Mutate.all_on)
   let logname_init = storage.dirname_log ^ "/init.log" in
   let log_init = Logger.init logname_init in
   F.asprintf
-    "[COMMAND] wasm-testgen -phase %s (coverage relation %s) -gen %s%s%s%s%s%s%s%s%s%s"
+    "[COMMAND] wasm-testgen -phase %s (coverage relation %s) -gen %s%s%s%s%s%s%s%s"
     (Config.string_of_wasm_phase phase)
     (Config.coverage_relation phase)
     dirname_gen
@@ -1752,47 +1670,27 @@ let wasm_fuzzer_init ?(switches : Mutate.switches = Mutate.all_on)
     | Cold (excludes, dirname_seed_wasm) ->
         "-e" ^ String.concat " " excludes ^ "-cold " ^ dirname_seed_wasm
     | Warm path_boot -> " -warm " ^ path_boot)
-    (boot_observe_dirs
-    |> List.map (fun directory -> " -boot-observe-dir " ^ directory)
-    |> String.concat "")
-    (boot_invoke_dirs
-    |> List.map (fun directory -> " -boot-invoke-dir " ^ directory)
-    |> String.concat "")
     (match modes.mutationmode with
     | Random -> " -random"
     | Derive -> ""
     | Hybrid -> " -hybrid")
     (match modes.covermode with Strict -> " -strict" | Relaxed -> "")
-    (match focus with
-    | Some focus ->
-        F.asprintf " -focus -pid %d -w %s" focus.iid focus.filename_wasm
-    | None ->
-        if IIdSet.is_empty targets then ""
-        else " -target " ^ string_of_iids targets)
-    (match budget with
-    | Config.WasmFuel fuel -> F.asprintf " -fuel %d" fuel
-    | Config.WasmTimeout timeout -> F.asprintf " -timeout %d" timeout)
+    (if IIdSet.is_empty targets then ""
+     else " -target " ^ string_of_iids targets)
+    (F.asprintf " -fuel %d" fuel)
     (Mutate.disabled_kind_names switches
      |> List.map (fun name -> " -disable-mutation " ^ name)
      |> String.concat "")
-    ((if repeat.Wasm_repeat.hits > 0 then
-        F.asprintf " -repeat-hits %d" repeat.Wasm_repeat.hits
+    ((if repeat_hits > 0 then F.asprintf " -repeat-hits %d" repeat_hits
       else "")
-    ^ (match repeat.Wasm_repeat.fuel with
-      | Some fuel -> F.asprintf " -repeat-fuel %d" fuel
-      | None -> "")
     ^
     if candidate_timeout > 0 then
       F.asprintf " -timeout-candidate %d" candidate_timeout
     else "")
   |> Logger.log modes.logmode log_init;
   F.asprintf "[REPEAT] %s; candidate timeout %s"
-    (if repeat.Wasm_repeat.hits > 0 then
-       F.asprintf "keep up to %d repeat programs per premise, %s"
-         repeat.Wasm_repeat.hits
-         (match repeat.Wasm_repeat.fuel with
-         | Some fuel -> F.asprintf "for %d fuels after its first hit" fuel
-         | None -> "until that quota")
+    (if repeat_hits > 0 then
+       F.asprintf "keep up to %d repeat programs per premise" repeat_hits
      else "repeat collection off")
     (if candidate_timeout > 0 then F.asprintf "%ds" candidate_timeout
      else "off")
@@ -1818,63 +1716,15 @@ let wasm_fuzzer_init ?(switches : Mutate.switches = Mutate.all_on)
   |> Logger.log modes.logmode log_init;
   let specenv = Config.init_wasm_specenv spec phase in
   "Booting initial coverage" |> Logger.log modes.logmode log_init;
-  let log_diagnostics label diagnostics =
-    List.iter
-      (fun (diagnostic : Boot.wasm_boot_diagnostic) ->
-        F.asprintf "[%s DIAGNOSTIC] %s: %s (%s)" label
-          diagnostic.Boot.filename diagnostic.Boot.category
-          diagnostic.Boot.message
-        |> Logger.warn modes.logmode log_init)
-      diagnostics
-  in
-  let fail_boot label failures =
-    List.iter
-      (fun (failure : Boot.wasm_boot_failure) ->
-        F.asprintf "[%s FAILURE] %s: %s" label failure.Boot.filename
-          (Boot.string_of_phase_error failure.Boot.error)
-        |> Logger.warn modes.logmode log_init)
-      failures;
-    Logger.close log_init;
-    failwith (label ^ " failed; see init.log for every seed failure")
-  in
-  let coverage_relations =
-    match modes.bootmode with
-    | Cold _ -> (
-        match (phase, boot_invoke_dirs) with
-        | Config.Instantiation, _ :: _ -> [ "Init_with_store_ok"; "Invoke" ]
-        | _ -> [ Config.coverage_relation phase ])
-    | Warm path_boot -> (
-        match Metadata.read ~spec:spec_identity ~phase path_boot with
-        | Ok metadata -> metadata.Metadata.coverage_relations
-        | Error error ->
-            failwith
-              ("Wasm warm boot metadata read failed: "
-              ^ Boot.string_of_phase_error error))
-  in
-  let write_coverage ?(relations = coverage_relations) path coverage =
+  let write_coverage path coverage =
     DCov_multi.log ~path_cov_opt:(Some path) coverage;
-    match
-      Metadata.write ~spec:spec_identity ~phase ~coverage_relations:relations
-        path
-    with
+    match Metadata.write ~spec:spec_identity ~phase path with
     | Ok () -> ()
     | Error error ->
         Logger.close log_init;
         failwith
           ("Wasm cold boot coverage metadata write failed: "
           ^ Boot.string_of_phase_error error)
-  in
-  let invocation_hit_delta before after =
-    DCov_multi.Cover.mapi
-      (fun iid before_branch ->
-        let after_branch = DCov_multi.Cover.find iid after in
-        match
-          ( before_branch.DCov_multi.Branch.status,
-            after_branch.DCov_multi.Branch.status )
-        with
-        | DCov_multi.Branch.Miss _, DCov_multi.Branch.Hit _ -> after_branch
-        | _ -> { after_branch with status = DCov_multi.Branch.Miss [] })
-      before
   in
   let cover_seed =
     match modes.bootmode with
@@ -1884,75 +1734,25 @@ let wasm_fuzzer_init ?(switches : Mutate.switches = Mutate.all_on)
              dirname_seed_wasm
          with
         | Ok { Boot.coverage = cover_seed; diagnostics } ->
-            log_diagnostics "BOOT" diagnostics;
-            if boot_observe_dirs <> [] || boot_invoke_dirs <> [] then (
-              write_coverage
-                ~relations:[ Config.coverage_relation phase ]
-                (dirname_gen ^ "/boot-primary.coverage") cover_seed;
-              let total, hits, coverage = DCov_multi.measure_coverage cover_seed in
-              F.asprintf "Finished primary boot coverage %d/%d (%.2f%%)" hits
-                total coverage
-              |> Logger.log modes.logmode log_init);
-            let cover_before_invocation =
-              List.fold_left
-                (fun coverage directory ->
-                  let _, hits_before, _ = DCov_multi.measure_coverage coverage in
-                  match
-                    Boot.wasm_boot_observe specenv.simulator specenv.spec
-                      ~coverage directory
-                  with
-                  | Ok { Boot.coverage; diagnostics } ->
-                      log_diagnostics "BOOT OBSERVE" diagnostics;
-                      let total, hits_after, percent =
-                        DCov_multi.measure_coverage coverage
-                      in
-                      F.asprintf
-                        "Finished observation boot %s: +%d hits, combined %d/%d \
-                         (%.2f%%)"
-                        directory (hits_after - hits_before) hits_after total
-                        percent
-                      |> Logger.log modes.logmode log_init;
-                      coverage
-                  | Error failures ->
-                      fail_boot "Wasm observation boot" failures)
-                cover_seed boot_observe_dirs
-            in
-            if boot_invoke_dirs <> [] then
-              write_coverage
-                ~relations:[ Config.coverage_relation phase ]
-                (dirname_gen ^ "/boot-before-invocation.coverage")
-                cover_before_invocation;
-            let cover_after_invocation =
-              List.fold_left
-                (fun coverage directory ->
-                  let _, hits_before, _ = DCov_multi.measure_coverage coverage in
-                  match
-                    Boot.wasm_boot_invoke specenv.simulator specenv.spec
-                      ~coverage directory
-                  with
-                  | Ok { Boot.coverage; diagnostics } ->
-                      log_diagnostics "BOOT INVOKE" diagnostics;
-                      let total, hits_after, percent =
-                        DCov_multi.measure_coverage coverage
-                      in
-                      F.asprintf
-                        "Finished invocation boot %s: +%d hits, combined %d/%d \
-                         (%.2f%%)"
-                        directory (hits_after - hits_before) hits_after total
-                        percent
-                      |> Logger.log modes.logmode log_init;
-                      coverage
-                  | Error failures ->
-                      fail_boot "Wasm invocation boot" failures)
-                cover_before_invocation boot_invoke_dirs
-            in
-            if boot_invoke_dirs <> [] then
-              write_coverage
-                (dirname_gen ^ "/boot-invocation-only.coverage")
-                (invocation_hit_delta cover_before_invocation
-                   cover_after_invocation);
-            cover_after_invocation
-        | Error failures -> fail_boot "Wasm cold boot" failures)
+            List.iter
+              (fun (diagnostic : Boot.wasm_boot_diagnostic) ->
+                F.asprintf "[BOOT DIAGNOSTIC] %s: %s (%s)"
+                  diagnostic.Boot.filename diagnostic.Boot.category
+                  diagnostic.Boot.message
+                |> Logger.warn modes.logmode log_init)
+              diagnostics;
+            cover_seed
+        | Error failures ->
+            List.iter
+              (fun (failure : Boot.wasm_boot_failure) ->
+                F.asprintf "[Wasm cold boot FAILURE] %s: %s"
+                  failure.Boot.filename
+                  (Boot.string_of_phase_error failure.Boot.error)
+                |> Logger.warn modes.logmode log_init)
+              failures;
+            Logger.close log_init;
+            failwith
+              "Wasm cold boot failed; see init.log for every seed failure")
     | Warm path_boot -> (
         match Boot.wasm_boot_warm ~spec:spec_identity ~phase path_boot with
         | Ok coverage -> coverage
@@ -2001,52 +1801,29 @@ let wasm_fuzzer_init ?(switches : Mutate.switches = Mutate.all_on)
     |> names)
   |> Logger.log modes.logmode log_init;
   Logger.close log_init;
-  Config.initw ~focus ~targets ~mutation ~repeat ~candidate_timeout randseed
-    modes specenv storage seed
+  Config.initw ~targets ~mutation ~repeat_hits ~candidate_timeout randseed modes
+    specenv storage seed
 
 let wasm_fuzzer ?(switches : Mutate.switches = Mutate.all_on)
     ?(targets : IIdSet.t = IIdSet.empty)
-    ?(repeat : Wasm_repeat.options = Wasm_repeat.default_options)
-    ?(candidate_timeout : int = 0) ~(spec_identity : Metadata.spec_identity)
-    (budget : Config.wasm_budget) (spec : spec)
+    ?(repeat_hits : int = 0) ?(candidate_timeout : int = 0)
+    ~(spec_identity : Metadata.spec_identity)
+    (fuel : int) (spec : spec)
     (phase : Config.wasm_phase)
     (dirname_gen : string) (name_campaign : string option)
     (randseed : int option) (logmode : Modes.logmode)
-    (bootmode : Modes.bootmode) (boot_observe_dirs : string list)
-    (boot_invoke_dirs : string list)
-    (mutationmode : Modes.mutationmode)
-    (covermode : Modes.covermode) (focus : Config.wasm_focus option) : unit =
+    (bootmode : Modes.bootmode) (mutationmode : Modes.mutationmode)
+    (covermode : Modes.covermode) : unit =
   let config =
-    wasm_fuzzer_init ~switches ~targets ~repeat ~candidate_timeout
+    wasm_fuzzer_init ~switches ~targets ~repeat_hits ~candidate_timeout
       ~spec_identity spec phase dirname_gen
       name_campaign randseed logmode
-      bootmode boot_observe_dirs boot_invoke_dirs mutationmode covermode focus
-      budget
+      bootmode mutationmode covermode fuel
   in
-  let config =
-    match budget with
-    | Config.WasmFuel fuel -> fuzz_loopw fuel config
-    | Config.WasmTimeout timeout -> fuzz_loopw_until timeout config
-  in
+  let config = fuzz_loopw fuel config in
   let path_cov = config.storage.dirname_gen ^ "/final.coverage" in
   DCov_multi.log ~path_cov_opt:(Some path_cov) config.seed.cover;
-  let coverage_relations =
-    match bootmode with
-    | Cold _ -> (
-        match (phase, boot_invoke_dirs) with
-        | Config.Instantiation, _ :: _ -> [ "Init_with_store_ok"; "Invoke" ]
-        | _ -> [ Config.coverage_relation phase ])
-    | Warm path_boot -> (
-        match Metadata.read ~spec:spec_identity ~phase path_boot with
-        | Ok metadata -> metadata.Metadata.coverage_relations
-        | Error error ->
-            failwith
-              ("Wasm final coverage metadata read failed: "
-              ^ Boot.string_of_phase_error error))
-  in
-  match
-    Metadata.write ~spec:spec_identity ~phase ~coverage_relations path_cov
-  with
+  match Metadata.write ~spec:spec_identity ~phase path_cov with
   | Ok () -> ()
   | Error error ->
       failwith

@@ -157,7 +157,7 @@ let apply_with_seed_limit ~timeout_seed cover filename apply =
       Ok (cover, Some (diagnostic_of_phase_error filename error))
   | Ok (Ok outcome) -> Ok outcome
 
-let fold_wasm_files ~coverage filenames apply =
+let fold_wasm_files coverage filenames apply =
   List.fold_left
     (fun (cover, diagnostics, failures) filename ->
       match ensure_hooks_inactive filename (apply cover filename) with
@@ -266,111 +266,7 @@ let wasm_boot_cold ?(timeout_seed = Config.timeout_seed)
         apply_with_seed_limit ~timeout_seed cover filename apply_invocation
   in
   let cover, diagnostics, failures =
-    fold_wasm_files ~coverage:(init_coverage spec) filenames_wasm apply_file
-  in
-  match List.rev failures with
-  | [] -> Ok { coverage = cover; diagnostics = List.rev diagnostics }
-  | failures -> Error failures
-
-let observation_prefix_paths filename =
-  let prefix_path = Filename.chop_suffix filename ".wast" ^ ".prefix.wast.inc" in
-  if Sys.file_exists prefix_path then [ prefix_path ] else []
-
-let observation_coverage_policy =
-  DCov_multi.
-    { merge_hits = true;
-      hit_confidence = Likely;
-      record_close_misses = false }
-
-let invocation_coverage_policy =
-  DCov_multi.
-    { merge_hits = true;
-      hit_confidence = Exact;
-      record_close_misses = false }
-
-let wasm_boot_observe ?(timeout_seed = Config.timeout_seed)
-    (simulator : (module Sim.SIM)) (spec : Sim.spec) ~(coverage : DCov_multi.t)
-    (dirname_wasm : string) :
-    (wasm_boot_success, wasm_boot_failure list) result =
-  let filenames_wasm =
-    Util.Filesys.collect_files ~suffix:".wast" dirname_wasm
-    |> List.sort String.compare
-  in
-  let env = Evaluator.make_env ~simulator ~spec in
-  let apply_observation cover filename =
-    match
-      Episode.parse_observation_file
-        ~prefix_paths:(observation_prefix_paths filename)
-        filename
-    with
-    | Error error -> Error { filename; error }
-    | Ok episode -> (
-        match
-          Evaluator.evaluate_instantiation ~check_target:false env episode
-            (Episode.target_value episode)
-        with
-        | Error error -> Error { filename; error }
-        | Ok ((Phase.ImportResolutionFailed _) as result, None, _graph) ->
-            Ok (cover, Some (diagnostic_of_instantiation filename result))
-        | Ok (_, Some single, _graph) ->
-            Ok
-              ( DCov_multi.extend_with_policy cover filename
-                  observation_coverage_policy single,
-                None )
-        | Ok _ ->
-            Error
-              { filename;
-                error =
-                  Phase.HarnessFailure
-                    (Util.Source.no_region,
-                     "observation result and Init coverage disagreed") })
-  in
-  let apply_file cover filename =
-    apply_with_seed_limit ~timeout_seed cover filename apply_observation
-  in
-  let cover, diagnostics, failures =
-    fold_wasm_files ~coverage filenames_wasm apply_file
-  in
-  match List.rev failures with
-  | [] -> Ok { coverage = cover; diagnostics = List.rev diagnostics }
-  | failures -> Error failures
-
-let wasm_boot_invoke ?(timeout_seed = Config.timeout_seed)
-    (simulator : (module Sim.SIM)) (spec : Sim.spec) ~(coverage : DCov_multi.t)
-    (dirname_wasm : string) :
-    (wasm_boot_success, wasm_boot_failure list) result =
-  let filenames_wasm =
-    Util.Filesys.collect_files ~suffix:".wast" dirname_wasm
-    |> List.sort String.compare
-  in
-  let env = Evaluator.make_env ~simulator ~spec in
-  let apply_file cover filename =
-    let cover_ref = ref cover in
-    let observe () =
-      match Episode.parse_file filename with
-      | Error error -> Error error
-      | Ok episode ->
-          Evaluator.observe_invocation_with_dangling env episode
-            ~on_observation:(fun
-                (observation : Evaluator.invocation_observation) ->
-              let path =
-                Format.sprintf "%s#command=%d" filename
-                  observation.command_index
-              in
-              cover_ref :=
-                DCov_multi.extend_with_policy !cover_ref path
-                  invocation_coverage_policy observation.coverage)
-    in
-    match observe_with_wasm_seed_limit ~seconds:timeout_seed observe with
-    | Error SeedCancelled -> raise Sys.Break
-    | Error failure ->
-        Ok (!cover_ref, Some (diagnostic_of_seed_limit filename failure))
-    | Ok (Error error) ->
-        Ok (!cover_ref, Some (diagnostic_of_phase_error filename error))
-    | Ok (Ok ()) -> Ok (!cover_ref, None)
-  in
-  let cover, diagnostics, failures =
-    fold_wasm_files ~coverage filenames_wasm apply_file
+    fold_wasm_files (init_coverage spec) filenames_wasm apply_file
   in
   match List.rev failures with
   | [] -> Ok { coverage = cover; diagnostics = List.rev diagnostics }
