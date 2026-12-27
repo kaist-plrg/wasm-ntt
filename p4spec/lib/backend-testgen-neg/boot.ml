@@ -95,7 +95,14 @@ let diagnostic_of_instantiation filename = function
       { filename; category = "unknown import"; message }
   | Phase.TargetRejected { message; _ } ->
       { filename; category = "ill-typed target"; message }
-  | _ -> assert false
+  | Phase.InitRelationFailed { message; _ } ->
+      { filename; category = "stuck instantiation"; message }
+  | Phase.Trapped _ | Phase.Thrown _ ->
+      { filename;
+        category = "abrupt instantiation";
+        message = "instantiation ended in a trap or an exception" }
+  | Phase.Instantiated _ ->
+      { filename; category = "no invocation"; message = "nothing to invoke" }
 
 let phase_error_message = function
   | Phase.SyntaxError (_, message) -> "syntax error: " ^ message
@@ -192,11 +199,11 @@ let wasm_boot_cold ?(timeout_seed = Config.timeout_seed)
     | Error error -> Error { filename; error }
     | Ok episode -> (
         match
-          Evaluator.evaluate_instantiation_with_dangling env episode
+          Evaluator.evaluate_instantiation env episode
             (Episode.target_value episode)
         with
         | Error error -> Error { filename; error }
-        | Ok (result, single) -> (
+        | Ok (result, single, _graph) -> (
             let { Policy.coverage = policy; emission } =
               Policy.of_instantiation_result result
             in
@@ -218,17 +225,18 @@ let wasm_boot_cold ?(timeout_seed = Config.timeout_seed)
     | Error error -> Error { filename; error }
     | Ok episode -> (
         match
-          Evaluator.evaluate_invocation_with_dangling_and_vdg ~vdg:false
-            ~derive:false env episode
+          Evaluator.evaluate_invocation env episode
             (Episode.target_value episode)
         with
         | Error error -> Error { filename; error }
+        | Ok (Phase.NotInvoked reason, _, _) ->
+            Ok (cover, Some (diagnostic_of_instantiation filename reason))
         | Ok (result, single, _graph) -> (
-            let { Policy.coverage = policy; emission } =
+            let { Policy.coverage = policy; _ } =
               Policy.of_invocation_result result
             in
-            match (policy, single, emission) with
-            | Some policy, Some single, _ ->
+            match (policy, single) with
+            | Some policy, Some single ->
                 (* Mutation starts from the close misses of seeds that return
                    values. *)
                 let policy =
@@ -240,7 +248,6 @@ let wasm_boot_cold ?(timeout_seed = Config.timeout_seed)
                 Ok
                   (DCov_multi.extend_with_policy cover filename policy single,
                    None)
-            | None, None, Policy.DiagnosticOnly -> Ok (cover, None)
             | _ ->
                 Error
                   { filename;
@@ -299,14 +306,13 @@ let wasm_boot_observe ?(timeout_seed = Config.timeout_seed)
     | Error error -> Error { filename; error }
     | Ok episode -> (
         match
-          Evaluator.evaluate_instantiation_with_dangling ~check_target:false env
-            episode
+          Evaluator.evaluate_instantiation ~check_target:false env episode
             (Episode.target_value episode)
         with
         | Error error -> Error { filename; error }
-        | Ok ((Phase.ImportResolutionFailed _) as result, None) ->
+        | Ok ((Phase.ImportResolutionFailed _) as result, None, _graph) ->
             Ok (cover, Some (diagnostic_of_instantiation filename result))
-        | Ok (_, Some single) ->
+        | Ok (_, Some single, _graph) ->
             Ok
               ( DCov_multi.extend_with_policy cover filename
                   observation_coverage_policy single,

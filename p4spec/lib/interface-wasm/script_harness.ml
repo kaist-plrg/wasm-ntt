@@ -512,8 +512,6 @@ let bind_module at var_opt (entry : module_entry) state =
     modules = bind_default_and_named at "module" state.modules key entry;
   }
 
-let bind_module_entry state var_opt entry = bind_module no_region var_opt entry state
-
 let lookup_module at var_opt state =
   lookup at "module" state.modules (key_of_var_opt var_opt)
 

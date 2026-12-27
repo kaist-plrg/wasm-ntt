@@ -55,7 +55,5 @@ val instantiation_result_of_outputs :
   Lang.Il.value list ->
   (instantiation_result, phase_error) result
 
-val invocation_result_of_outputs :
-  ?at:Util.Source.region ->
-  Lang.Il.value list ->
-  (invocation_result, phase_error) result
+val invocation_result_of_outcome :
+  Wasm_interface.Script_harness.exec_outcome -> invocation_result

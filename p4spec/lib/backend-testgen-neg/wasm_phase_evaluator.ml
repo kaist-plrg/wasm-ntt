@@ -86,194 +86,124 @@ let evaluate_validation_with_dangling_and_vdg ~derive env module_list =
   with
   | InterpError (at, message) -> Error (Phase.HarnessFailure (at, message))
 
-type init_observation = {
-  relation_result : Sim.rel_result;
-  coverage : DCov.t;
-  graph : Dep.Graph.t option;
-}
+(* Running a target
+
+   The instantiation and invocation phases run the same steps. They differ only
+   in where they stop and which relation they measure:
+
+     1. run the commands before the target       (Episode.prepare)
+     2. type-check the target                    Module_ok
+     3. look up its imports
+     4. instantiate it                           Init_with_store_ok
+        -- the instantiation phase measures this and stops
+     5. run the invocations but the last         Invoke
+     6. run the last invocation                  Invoke
+        -- the invocation phase measures this
+
+   A target that fails step 2 or 3 is never instantiated. *)
+
+let ( let* ) = Result.bind
+
+(* No rule of the relation applies. A separate exception, because the script
+   runner reports everything else that goes wrong as an [InterpError]. *)
+exception Stuck of Phase.relation_failure
+
+let run_relation (session : Runner.vdg_session) ~relname inputs =
+  match session.step ~relname ~inputs with
+  | Pass outputs -> outputs
+  | Fail (at, message) ->
+      raise (Stuck { Phase.relation = relname; at; message })
+
+(* Step 2 *)
+let validate_target env (target : Harness.module_entry) =
+  let module Simulator = (val env.simulator : Sim.SIM) in
+  match Simulator.Interp.eval_rel "Module_ok" [ target.value ] with
+  | Pass _ -> Ok ()
+  | Fail (at, message) ->
+      Error (Phase.TargetRejected { relation = "Module_ok"; at; message })
+
+(* Step 3 *)
+let resolve_target_imports state (target : Harness.module_entry) =
+  match Harness.resolve_imports no_region state target.module_ with
+  | Ok externaddrs -> Ok (Harness.externaddr_list externaddrs)
+  | Error (Harness.UnknownImport message) ->
+      Error (Phase.ImportResolutionFailed { message })
+
+(* Step 4 *)
+let instantiate session inputs =
+  match run_relation session ~relname:"Init_with_store_ok" inputs with
+  | outputs -> Phase.instantiation_result_of_outputs outputs
+  | exception Stuck failure -> Ok (Phase.InitRelationFailed failure)
+
+(* Steps 5 and 6 *)
+let invoke (session : Runner.vdg_session) env state ~earlier ~last =
+  let eval_relation = run_relation session in
+  try
+    let state = Harness.run_commands ~eval_relation env.runtime state earlier in
+    session.set_coverage_enabled true;
+    Phase.invocation_result_of_outcome
+      (Harness.run_action ~eval_relation env.runtime state last)
+  with Stuck failure -> Phase.InvokeStuck failure
+
+(* Runs steps 1 to 3, then [run] on what [Init_with_store_ok] takes. [rejected]
+   turns the reason a target never gets that far into a result. *)
+let run_target ?(check_target = true) ~vdg ~derive ~rejected ~run env episode
+    mutated_target =
+  try
+    let* state, target = Episode.prepare env.runtime episode mutated_target in
+    let init_inputs =
+      let* () = if check_target then validate_target env target else Ok () in
+      let* imports = resolve_target_imports state target in
+      Ok [ state.Harness.store; target.value; imports ]
+    in
+    match init_inputs with
+    | Error reason -> Ok (rejected reason, None, None)
+    | Ok init_inputs ->
+        Runner.with_vdg_session ~vdg ~derive ~simulator:env.simulator
+          ~spec:env.spec ~root:(Episode.mutation_root mutated_target)
+          (fun session ->
+            let* result = run session state init_inputs in
+            Ok (result, Some (session.read_coverage ()), session.graph))
+  with
+  | InterpError (at, message) -> Error (Phase.HarnessFailure (at, message))
+  | Z.Overflow ->
+      Error
+        (Phase.HarnessFailure
+           (no_region, "integer conversion overflow while running the target"))
+
+let evaluate_instantiation ?check_target ?(vdg = false) ?(derive = false) =
+  run_target ?check_target ~vdg ~derive ~rejected:Fun.id
+    ~run:(fun session _state init_inputs -> instantiate session init_inputs)
+
+(* The dependency graph spans steps 4 to 6 although only step 6 is measured: a
+   close miss there backtracks to the target through the store that the earlier
+   steps built. *)
+let evaluate_invocation ?(vdg = false) ?(derive = false) env episode =
+  let run session state init_inputs =
+    session.Runner.set_coverage_enabled false;
+    let* instantiation = instantiate session init_inputs in
+    match (instantiation, Episode.last_invocation episode) with
+    | Phase.Instantiated { module_inst; store }, Some last ->
+        let state =
+          Harness.bind_instance no_region
+            (Episode.instance_var episode)
+            { module_inst; store } state
+        in
+        let earlier =
+          Episode.commands_of_groups (Episode.earlier_invocations episode)
+        in
+        Ok (invoke session env state ~earlier ~last)
+    | _ -> Ok (Phase.NotInvoked instantiation)
+  in
+  run_target ~vdg ~derive
+    ~rejected:(fun reason -> Phase.NotInvoked reason)
+    ~run env episode
 
 type invocation_observation = {
   command_index : int;
   relation : string;
   coverage : DCov.t;
 }
-
-(* A reused cached call records no coverage, so nothing cached here may survive
-   into the measured Init. *)
-let validate_target env value =
-  let module Simulator = (val env.simulator : Sim.SIM) in
-  let result = Simulator.Interp.eval_rel "Module_ok" [ value ] in
-  Simulator.Interp.clear ();
-  match result with
-  | Pass _ -> Ok ()
-  | Fail (at, message) ->
-      Error { Phase.relation = "Module_ok"; at; message }
-
-let evaluate_instantiation_common ~check_target ~run_init env episode
-    mutated_target =
-  try
-    match Episode.prepare env.runtime episode mutated_target with
-    | Error _ as error -> error
-    | Ok (state, target_entry) ->
-      match
-        if check_target then validate_target env target_entry.Harness.value
-        else Ok ()
-      with
-      | Error failure -> Ok (Phase.TargetRejected failure, None, None)
-      | Ok () ->
-        (match Harness.resolve_imports no_region state target_entry.module_ with
-        | Error (Harness.UnknownImport message) ->
-            Ok (Phase.ImportResolutionFailed { message }, None, None)
-        | Ok externaddrs ->
-            let inputs =
-              [ state.Harness.store;
-                target_entry.Harness.value;
-                Harness.externaddr_list externaddrs ]
-            in
-            let observation =
-              run_init ~root:(Episode.mutation_root mutated_target) ~inputs
-            in
-            match observation.relation_result with
-            | Fail (at, message) ->
-                Ok
-                  ( Phase.InitRelationFailed
-                      { relation = "Init_with_store_ok"; at; message },
-                    Some observation.coverage,
-                    observation.graph )
-            | Pass outputs ->
-                Result.map
-                  (fun result ->
-                    (result, Some observation.coverage, observation.graph))
-                  (Phase.instantiation_result_of_outputs ~at:no_region outputs))
-  with
-  | InterpError (at, message) -> Error (Phase.HarnessFailure (at, message))
-  | Z.Overflow ->
-      Error
-        (Phase.HarnessFailure
-           (no_region, "integer conversion overflow during Init_with_store_ok"))
-
-let evaluate_instantiation_with_dangling ?(check_target = true) env episode
-    mutated_target =
-  let run_init ~root ~inputs =
-    let relation_result, coverage =
-      Runner.eval_rel_with_dangling ~simulator:env.simulator ~spec:env.spec
-        ~root ~relname:"Init_with_store_ok" ~inputs
-    in
-    { relation_result; coverage; graph = None }
-  in
-  Result.map
-    (fun (result, coverage, _) -> (result, coverage))
-    (evaluate_instantiation_common ~check_target ~run_init env episode
-       mutated_target)
-
-let evaluate_instantiation_with_dangling_and_vdg ~derive env episode mutated_target =
-  let run_init ~root ~inputs =
-    let relation_result, coverage, graph =
-      Runner.eval_rel_with_dangling_and_vdg ~derive ~simulator:env.simulator
-        ~spec:env.spec ~root ~relname:"Init_with_store_ok" ~inputs
-    in
-    { relation_result; coverage; graph = Some graph }
-  in
-  evaluate_instantiation_common ~check_target:true ~run_init env episode
-    mutated_target
-
-(* Coverage and the dependency graph have different boundaries here. Only the
-   observed invocation is measured, but the graph must span instantiation and
-   every replayed invocation: a close miss in the observed one backtracks to the
-   module through state an earlier invocation changed. *)
-let evaluate_invocation_with_dangling_and_vdg ?(vdg = true) ~derive env
-    (episode : Episode.t) mutated_target =
-  try
-    match Episode.prepare env.runtime episode mutated_target with
-    | Error _ as error -> error
-    | Ok (state, target_entry) -> (
-        let root = Episode.mutation_root mutated_target in
-        let outcome =
-          Runner.with_vdg_session ~vdg ~derive ~simulator:env.simulator
-            ~spec:env.spec ~root (fun session ->
-              let stuck = ref None in
-              let observed = ref None in
-              let eval_relation ~relname inputs =
-                if
-                  String.equal relname "Init_with_store_ok"
-                  || String.equal relname "Invoke"
-                then
-                  match session.Runner.step ~relname ~inputs with
-                  | Pass outputs ->
-                      if String.equal relname "Invoke" then
-                        observed := Some outputs;
-                      outputs
-                  | Fail (at, message) ->
-                      stuck := Some { Phase.relation = relname; at; message };
-                      error_interp at (relname ^ " has no applicable rule")
-                else Harness.eval_dynamic_rel env.runtime relname inputs
-              in
-              let run state commands =
-                Harness.run_commands ~eval_relation env.runtime state commands
-              in
-              let result =
-                try
-                  session.Runner.set_coverage_enabled false;
-                  let state =
-                    run state (Episode.driver_commands episode)
-                  in
-                  let state =
-                    run state (Episode.replayed_commands episode)
-                  in
-                  session.Runner.set_coverage_enabled true;
-                  observed := None;
-                  (* The script runner treats a trap or an exception as an
-                     error, but the invocation did reach its end. *)
-                  (try
-                     ignore (run state (Episode.observed_commands episode))
-                   with InterpError _ when Option.is_some !observed -> ());
-                  match !observed with
-                  | Some outputs -> Phase.invocation_result_of_outputs outputs
-                  | None ->
-                      Ok
-                        (Phase.NotInvoked
-                           (Phase.InitRelationFailed
-                              { relation = "Invoke";
-                                at = no_region;
-                                message = "no invocation was observed" }))
-                with
-                | InterpError (at, message) -> (
-                    match !stuck with
-                    | Some failure -> Ok (Phase.InvokeStuck failure)
-                    | None -> Error (Phase.HarnessFailure (at, message)))
-              in
-              Result.map
-                (fun result ->
-                  (result, Some (session.Runner.read_coverage ()),
-                   session.Runner.graph))
-                result)
-        in
-        (* The validation gate runs only for a stuck invocation. It is a whole
-           extra pass over the module, and almost no candidate gets stuck, so
-           asking first would dominate the campaign. *)
-        match outcome with
-        | Ok (Phase.InvokeStuck _, _, _) -> (
-            let validation, _ =
-              Runner.eval_rel_with_dangling ~simulator:env.simulator
-                ~spec:env.spec ~root:target_entry.Harness.value
-                ~relname:"Module_ok" ~inputs:[ target_entry.Harness.value ]
-            in
-            match validation with
-            | Fail (at, message) ->
-                Ok
-                  ( Phase.NotInvoked
-                      (Phase.TargetRejected
-                         { relation = "Module_ok"; at; message }),
-                    None,
-                    None )
-            | Pass _ -> outcome)
-        | _ -> outcome)
-  with
-  | InterpError (at, message) -> Error (Phase.HarnessFailure (at, message))
-  | Z.Overflow ->
-      Error
-        (Phase.HarnessFailure
-           (no_region, "integer conversion overflow during invocation"))
 
 let observe_invocation_with_dangling env
     (episode : Episode.t) ~on_observation =

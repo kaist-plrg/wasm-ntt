@@ -54,22 +54,14 @@ let assertion_of_result result action =
   | Phase.InvokeReturned _ | Phase.NotInvoked _ -> action
 
 let render_invocation ~(episode : Episode.t) ~result ~mutated_module =
-  let replayed =
-    match List.rev episode.invocations with
-    | [] -> []
-    | _ :: earlier -> raw_texts (List.rev earlier)
-  in
-  let observed =
-    Episode.observed_commands episode
-    |> List.filter_map (fun (command : Wasm_interpreter.Script.command) ->
-           match command.it with
-           | Wasm_interpreter.Script.Action act ->
-               Some
-                 (assertion_of_result result
-                    (Wasm_interpreter.Arrange.action `Textual act))
-           | _ -> None)
+  let earlier = raw_texts (Episode.earlier_invocations episode) in
+  let last =
+    Episode.last_invocation episode
+    |> Option.map (fun action ->
+           assertion_of_result result
+             (Wasm_interpreter.Arrange.action `Textual action))
+    |> Option.to_list
   in
   Result.map
-    (fun texts ->
-      String.concat "\n" (texts @ replayed @ [ render_sexprs observed ]))
+    (fun texts -> String.concat "\n" (texts @ earlier @ [ render_sexprs last ]))
     (prefix_and_target episode mutated_module)

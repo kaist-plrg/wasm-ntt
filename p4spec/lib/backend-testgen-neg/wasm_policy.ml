@@ -47,9 +47,4 @@ let of_invocation_result = function
   | Phase.InvokeReturned _ | Phase.InvokeTrapped _ | Phase.InvokeThrown _ ->
       { coverage = coverage Multi.Exact false;
         emission = MainArtifact Completed }
-  | Phase.NotInvoked result -> (
-      match result with
-      | Phase.Instantiated _ ->
-          (* Instantiated but the invocation never ran: a harness-level gap. *)
-          { coverage = None; emission = DiagnosticOnly }
-      | _ -> of_instantiation_result result)
+  | Phase.NotInvoked _ -> { coverage = None; emission = DiagnosticOnly }

@@ -34,10 +34,10 @@ val move_artifact :
 val remove_artifact : string -> (unit, Wasm_phase.phase_error) result
 val prefix_commands : t -> Script.command list
 val target_value : t -> Lang.Il.value
-val action_of_command : Script.command -> Script.command
-val driver_commands : t -> Script.command list
-val replayed_commands : t -> Script.command list
-val observed_commands : t -> Script.command list
+val commands_of_groups : source_group list -> Script.command list
+val instance_var : t -> Script.var option
+val earlier_invocations : t -> source_group list
+val last_invocation : t -> Script.action option
 val mutation_root : Lang.Il.value -> Lang.Il.value
 val module_entry_of_value :
   Lang.Il.value ->

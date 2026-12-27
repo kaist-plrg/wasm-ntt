@@ -79,13 +79,8 @@ let instantiation_result_of_outputs ?(at = no_region) outputs =
   | Util.Error.InterpError (error_at, message) ->
       Error (HarnessFailure (error_at, message))
 
-let invocation_result_of_outputs ?(at = no_region) outputs =
-  try
-    match Harness.invoke_outputs at outputs with
-    | Harness.Returned { store; values } -> Ok (InvokeReturned { store; values })
-    | Harness.Trapped store -> Ok (InvokeTrapped { store })
-    | Harness.Thrown { store; tagaddr; values } ->
-        Ok (InvokeThrown { store; tagaddr; values })
-  with
-  | Util.Error.InterpError (error_at, message) ->
-      Error (HarnessFailure (error_at, message))
+let invocation_result_of_outcome = function
+  | Harness.Returned { store; values } -> InvokeReturned { store; values }
+  | Harness.Trapped store -> InvokeTrapped { store }
+  | Harness.Thrown { store; tagaddr; values } ->
+      InvokeThrown { store; tagaddr; values }

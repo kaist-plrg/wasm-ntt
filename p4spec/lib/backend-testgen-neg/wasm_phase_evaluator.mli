@@ -28,33 +28,33 @@ val evaluate_validation_with_dangling_and_vdg :
    Wasm_phase.phase_error)
   result
 
+(* Both run the target once and return the result with what was measured:
+   [Init_with_store_ok] for an instantiation, the last [Invoke] for an
+   invocation. Nothing is measured for a target that is rejected before
+   [Init_with_store_ok].
+
+   [vdg] also returns the dependency graph, which only seeds need. *)
+
 (* [check_target] (default true) rejects a target that [Module_ok] rejects. *)
-val evaluate_instantiation_with_dangling :
+val evaluate_instantiation :
   ?check_target:bool ->
-  env ->
-  Wasm_episode.t ->
-  Lang.Il.value ->
-  ( Wasm_phase.instantiation_result * Coverage.Dangling.Single.t option,
-    Wasm_phase.phase_error )
-  result
-
-val evaluate_invocation_with_dangling_and_vdg :
   ?vdg:bool ->
-  derive:bool ->
-  env ->
-  Wasm_episode.t ->
-  Lang.Il.value ->
-  ( Wasm_phase.invocation_result * Coverage.Dangling.Single.t option *
-    Runtime.Testgen_neg.Dep.Graph.t option,
-    Wasm_phase.phase_error )
-  result
-
-val evaluate_instantiation_with_dangling_and_vdg :
-  derive:bool ->
+  ?derive:bool ->
   env ->
   Wasm_episode.t ->
   Lang.Il.value ->
   ( Wasm_phase.instantiation_result * Coverage.Dangling.Single.t option *
+    Runtime.Testgen_neg.Dep.Graph.t option,
+    Wasm_phase.phase_error )
+  result
+
+val evaluate_invocation :
+  ?vdg:bool ->
+  ?derive:bool ->
+  env ->
+  Wasm_episode.t ->
+  Lang.Il.value ->
+  ( Wasm_phase.invocation_result * Coverage.Dangling.Single.t option *
     Runtime.Testgen_neg.Dep.Graph.t option,
     Wasm_phase.phase_error )
   result

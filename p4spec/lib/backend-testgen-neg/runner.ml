@@ -97,6 +97,12 @@ let with_vdg_session ~vdg ~derive ~simulator:(module Simulator : Sim.SIM) ~spec
      across candidates and the tables only grow; a campaign evaluates thousands
      of them. *)
   Simulator.Interp.clear ();
+  (* A call the interpreter remembers is not evaluated again and records no
+     coverage, so measuring starts with nothing remembered. *)
+  let set_coverage_enabled enabled =
+    if enabled then Simulator.Interp.clear ();
+    set_coverage_enabled enabled
+  in
   with_instrumentation ~spec handlers (fun () ->
       let graph =
         match dependency with

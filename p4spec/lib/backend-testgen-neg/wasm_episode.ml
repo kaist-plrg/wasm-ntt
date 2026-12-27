@@ -316,41 +316,37 @@ let prefix_commands episode = commands_of_groups episode.prefix
 
 let target_value episode = episode.target_entry.Harness.value
 
-(* The target's own module command would re-decode the original definition and
-   overwrite the mutated binding, so it is dropped; the instantiation driver
-   that follows resolves the module by name. *)
-let driver_commands episode =
-  episode.target_groups
-  |> commands_of_groups
-  |> List.filter (fun (command : Script.command) ->
-         match command.it with Script.Module _ -> false | _ -> true)
+(* The name the target's instance goes by, as in [(module instance $I $M)]. *)
+let instance_var episode =
+  match List.rev episode.target_groups with
+  | group :: _ -> (
+      match (last_command group).it with
+      | Script.Instance (instance_var, _) -> instance_var
+      | _ -> None)
+  | [] -> None
 
-(* Every invocation but the last is replayed only to reach the observed one. *)
-let replayed_commands episode =
+(* Run only to reach the last invocation, the one the phase measures. *)
+let earlier_invocations episode =
   match List.rev episode.invocations with
   | [] -> []
-  | _ :: earlier -> commands_of_groups (List.rev earlier)
+  | _ :: earlier -> List.rev earlier
 
-(* The observed invocation runs as a bare action. Its assertion states what the
-   unmutated module returned, which a mutated one is not expected to match; the
-   phase judges the invocation by whether the specification can execute it. *)
-let action_of_command (command : Script.command) : Script.command =
-  match command.it with
-  | Script.Assertion assertion -> (
-      match assertion.it with
-      (* AssertTrap appears when re-reading an artifact this phase rendered. *)
-      | Script.AssertReturn (action, _)
-      | Script.AssertTrap (action, _)
-      | Script.AssertExhaustion (action, _)
-      | Script.AssertException action ->
-          { Source.it = Script.Action action; at = command.at }
-      | _ -> command)
-  | _ -> command
-
-let observed_commands episode =
+(* Without its assertion: that states what the unmutated module did, and a
+   mutated one is not expected to match it. *)
+let last_invocation episode =
   match List.rev episode.invocations with
-  | observed :: _ -> List.map action_of_command observed.commands
-  | [] -> []
+  | [] -> None
+  | last :: _ -> (
+      match (last_command last).it with
+      | Script.Action action
+      | Script.Assertion
+          { it =
+              ( Script.AssertReturn (action, _)
+              | Script.AssertTrap (action, _)
+              | Script.AssertException action );
+            _ } ->
+          Some action
+      | _ -> None)
 
 let mutation_root mutated_module =
   Wasm_interface.Construct.il_of_list "module" (fun value -> value) [ mutated_module ]
@@ -384,12 +380,8 @@ let prepare runtime episode mutated_target =
         Harness.run_commands runtime (Harness.initial_state ())
           (prefix_commands episode)
       in
-      match module_entry_of_value mutated_target with
-      | Error _ as error -> error
-      | Ok entry ->
-          Ok
-            ( Harness.bind_module_entry state episode.target_module_var entry,
-              entry )
+      let* target = module_entry_of_value mutated_target in
+      Ok (state, target)
     with
     | Util.Error.InterpError (at, message) ->
         Error (Phase.EpisodeError (at, message)))

@@ -105,15 +105,12 @@ let evaluate env seed mutated_module =
                let policy = Policy.of_validation_result result in
                observation (ValidationResult result) (Some coverage) policy)
     | InstantiationSeed episode ->
-        Evaluator.evaluate_instantiation_with_dangling env episode
-          mutated_module
-        |> Result.map (fun (result, coverage) ->
+        Evaluator.evaluate_instantiation env episode mutated_module
+        |> Result.map (fun (result, coverage, _graph) ->
                let policy = Policy.of_instantiation_result result in
                observation (InstantiationResult result) coverage policy)
     | InvocationSeed episode ->
-        (* derive:false — candidates are judged, not backtracked from. *)
-        Evaluator.evaluate_invocation_with_dangling_and_vdg ~vdg:false
-          ~derive:false env episode mutated_module
+        Evaluator.evaluate_invocation env episode mutated_module
         |> Result.map (fun (result, coverage, _graph) ->
                let policy = Policy.of_invocation_result result in
                observation (InvocationResult result) coverage policy)
@@ -172,8 +169,7 @@ let load_instantiation_seed ~derive ~env filename =
   | Ok episode -> (
       let target = Episode.target_value episode in
       match
-        Evaluator.evaluate_instantiation_with_dangling_and_vdg ~derive env
-          episode target
+        Evaluator.evaluate_instantiation ~vdg:true ~derive env episode target
       with
       | Error _ as failure -> failure
       | Ok (result, coverage, graph) -> (
@@ -201,8 +197,7 @@ let load_invocation_seed ~derive ~env filename =
   | Ok episode -> (
       let target = Episode.target_value episode in
       match
-        Evaluator.evaluate_invocation_with_dangling_and_vdg ~derive env episode
-          target
+        Evaluator.evaluate_invocation ~vdg:true ~derive env episode target
       with
       | Error _ as failure -> failure
       | Ok (result, coverage, graph) -> (
@@ -301,30 +296,13 @@ let recheck env path = function
   | InstantiationSeed _ -> (
       match Episode.parse_instantiation_file path with
       | Error _ as failure -> failure
-      | Ok episode -> (
-          match
-            Evaluator.evaluate_instantiation_with_dangling env episode
-              (Episode.target_value episode)
-          with
-          | Error _ as failure -> failure
-          | Ok (result, coverage) ->
-              let policy = Policy.of_instantiation_result result in
-              Ok
-                (observation (InstantiationResult result) coverage policy)))
+      | Ok episode ->
+          evaluate env (InstantiationSeed episode) (Episode.target_value episode))
   | InvocationSeed _ -> (
-      (* Replayed as a bare action, so the invocation is classified again
-         whatever the artifact asserts about it. *)
       match Episode.parse_file path with
       | Error _ as failure -> failure
-      | Ok episode -> (
-          match
-            Evaluator.evaluate_invocation_with_dangling_and_vdg ~vdg:false
-              ~derive:false env episode (Episode.target_value episode)
-          with
-          | Error _ as failure -> failure
-          | Ok (result, coverage, _graph) ->
-              let policy = Policy.of_invocation_result result in
-              Ok (observation (InvocationResult result) coverage policy)))
+      | Ok episode ->
+          evaluate env (InvocationSeed episode) (Episode.target_value episode))
 
 let coverage_preserves coverage selected_hits selected_close_misses =
   match coverage with
