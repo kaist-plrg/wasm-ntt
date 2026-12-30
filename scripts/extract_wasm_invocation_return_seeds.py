@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Split core .wast files into one seed per `assert_return` invocation.
+"""Split core .wast files into one seed per invocation that returns.
+
+An invocation is observed either in an `assert_return` or as a plain
+`(invoke ...)` command. A plain one is written as `(assert_return (invoke ...))`
+with no expected results, so the reference replay below rejects it when the
+function returns values. Its seed is named `<source>_invoke_<n>.wast`; `<n>`
+counts plain invocations only, and `<source>_<n>.wast` counts `assert_return`s.
 
 Each generated seed has the shape
 
@@ -313,10 +319,10 @@ class Instance:
 
 class Seed:
     __slots__ = ("index", "instance", "export", "prefix_spans", "aux_spans",
-                 "final_span", "preceding_spans")
+                 "final_span", "preceding_spans", "plain")
 
     def __init__(self, index, instance, export, prefix_spans, aux_spans, final_span,
-                 preceding_spans):
+                 preceding_spans, plain):
         self.index = index
         self.instance = instance
         self.export = export
@@ -324,6 +330,8 @@ class Seed:
         self.aux_spans = aux_spans
         self.final_span = final_span
         self.preceding_spans = preceding_spans
+        # Observed as `(invoke ...)` in the source rather than `(assert_return ...)`.
+        self.plain = plain
 
 
 def resolve_dependencies(instance: Instance,
@@ -359,6 +367,7 @@ def resolve_dependencies(instance: Instance,
 def collect_seeds(text: str) -> list[Seed]:
     forms = split_top_level(text)
     seeds: list[Seed] = []
+    counts = {"assert_return": 0, "invoke": 0}
     named: dict[str, Instance] = {}
     registry: dict[str, tuple[Instance, tuple[int, int]]] = {}
     current: Instance | None = None
@@ -411,7 +420,7 @@ def collect_seeds(text: str) -> list[Seed]:
                 if provider is not None:
                     registry[registered.group(1)] = (provider, span)
 
-        elif head == "assert_return":
+        elif head in counts:
             invocation = INVOKE_TARGET.search(segment)
             if invocation is None:
                 continue  # (assert_return (get ...) ...) and friends
@@ -426,24 +435,18 @@ def collect_seeds(text: str) -> list[Seed]:
             ]
             seeds.append(
                 Seed(
-                    index=len(seeds),
+                    index=counts[head],
                     instance=instance,
                     export=export,
                     prefix_spans=prefix,
                     aux_spans=resolve_dependencies(instance, registry),
                     final_span=span,
                     preceding_spans=list(preceding),
+                    plain=head == "invoke",
                 )
             )
+            counts[head] += 1
             note_invoke(instance, span, export)
-
-        elif head == "invoke":
-            invocation = INVOKE_TARGET.search(segment)
-            if invocation is None:
-                continue
-            instance = target_for(invocation.group(1))
-            if instance is not None:
-                note_invoke(instance, span, invocation.group(2))
         # assert_trap / assert_exception / assert_exhaustion are deliberately not
         # recorded: a seed must be a program that returns values, so that mutating
         # it into one that traps or gets stuck is the signal. Seeds that turn out
@@ -452,14 +455,24 @@ def collect_seeds(text: str) -> list[Seed]:
     return seeds
 
 
+def render_spans(text: str, seed: Seed, spans) -> str:
+    forms = []
+    for start, end in sorted(spans):
+        form = text[start : end + 1]
+        if seed.plain and (start, end) == seed.final_span:
+            form = f"(assert_return {form})"
+        forms.append(form)
+    return "\n\n".join(forms) + "\n"
+
+
 def render_seed(text: str, seed: Seed) -> str:
     # Source order is replay order: a provider invoked after the target was
     # defined must still be replayed at its original position.
-    spans = sorted(
+    return render_spans(
+        text, seed,
         {seed.instance.span, seed.final_span, *seed.instance.extra_spans,
-         *seed.aux_spans, *seed.prefix_spans}
+         *seed.aux_spans, *seed.prefix_spans},
     )
-    return "\n\n".join(text[s : e + 1] for (s, e) in spans) + "\n"
 
 
 def render_seed_full_replay(text: str, seed: Seed) -> str:
@@ -470,8 +483,7 @@ def render_seed_full_replay(text: str, seed: Seed) -> str:
     when the precise slice is rejected, fall back to reproducing the original
     prefix verbatim.
     """
-    spans = sorted({*seed.preceding_spans, seed.final_span})
-    return "\n\n".join(text[s : e + 1] for (s, e) in spans) + "\n"
+    return render_spans(text, seed, {*seed.preceding_spans, seed.final_span})
 
 
 def reference_replay(interpreter: pathlib.Path, path: pathlib.Path,
@@ -521,10 +533,12 @@ def generate(source_root: pathlib.Path, output_dir: pathlib.Path,
             parse_failures.append({"source": rel.as_posix(), "error": str(error)})
             continue
         for seed in seeds:
-            filename = f"{seed_prefix(source, source_root)}_{seed.index}.wast"
+            kind = "_invoke" if seed.plain else ""
+            filename = f"{seed_prefix(source, source_root)}{kind}_{seed.index}.wast"
             entry = {
                 "seed": filename,
                 "source": rel.as_posix(),
+                "source_form": "invoke" if seed.plain else "assert_return",
                 "source_index": seed.index,
                 "module_index": seed.instance.index,
                 "module_kind": seed.instance.kind,
@@ -605,7 +619,7 @@ def generate(source_root: pathlib.Path, output_dir: pathlib.Path,
                         rejected += 1
                     entries.append(entry)
 
-    entries.sort(key=lambda e: (e["source"], e["source_index"]))
+    entries.sort(key=lambda e: (e["source"], e["source_form"], e["source_index"]))
     manifest = {
         **wasm_corpus_source.manifest_fields(source_root, sources, provenance),
         "output_dir": str(output_dir),
@@ -628,7 +642,7 @@ def generate(source_root: pathlib.Path, output_dir: pathlib.Path,
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="split core .wast files into one seed per assert_return invocation"
+        description="split core .wast files into one seed per invocation that returns"
     )
     parser.add_argument("--source-root", default=str(pathlib.Path.home() / "Workspace/wasm-spectec/test/core"))
     parser.add_argument("--output-dir", default="test-invocation-return")

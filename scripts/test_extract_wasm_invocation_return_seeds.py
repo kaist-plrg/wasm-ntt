@@ -100,6 +100,36 @@ class GenerateTests(unittest.TestCase):
         self.assertEqual(manifest["accepted_count"], 1)
         self.assertEqual(manifest["excluded_unreachable_count"], 1)
 
+    def test_plain_invocations_become_seeds_with_their_own_numbers(self) -> None:
+        module = ('(module (memory 1)\n'
+                  '  (func (export "set") (i32.store (i32.const 0) (i32.const 7)))\n'
+                  '  (func (export "get") (result i32) (i32.load (i32.const 0))))')
+        self.write("plain.wast",
+                   f'{module}\n(invoke "set")\n'
+                   '(assert_return (invoke "get") (i32.const 7))\n(invoke "set")\n')
+        manifest = self.generate()
+        seeds = {p.name: p.read_text(encoding="utf-8") for p in self.output_dir.glob("*.wast")}
+        self.assertEqual(seeds, {
+            "plain_invoke_0.wast": f'{module}\n\n(assert_return (invoke "set"))\n',
+            "plain_0.wast": f'{module}\n\n(invoke "set")\n\n'
+                            '(assert_return (invoke "get") (i32.const 7))\n',
+            "plain_invoke_1.wast": f'{module}\n\n(invoke "set")\n\n'
+                                   '(assert_return (invoke "set"))\n',
+        })
+        self.assertEqual([(e["source_form"], e["source_index"]) for e in manifest["entries"]],
+                         [("assert_return", 0), ("invoke", 0), ("invoke", 1)])
+
+    @unittest.skipUnless(REFERENCE.exists(), "reference interpreter not built")
+    def test_plain_invocation_returning_values_is_rejected(self) -> None:
+        self.reference = REFERENCE
+        self.write("plain.wast",
+                   '(module (func (export "f") (result i32) (i32.const 1)) (func (export "g")))\n'
+                   '(invoke "f")\n(invoke "g")\n')
+        manifest = self.generate()
+        self.assertEqual({e["seed"]: e["status"] for e in manifest["entries"]},
+                         {"plain_invoke_0.wast": "rejected-by-reference",
+                          "plain_invoke_1.wast": "accepted"})
+
     def test_long_tests_are_skipped_by_basename(self) -> None:
         self.write("multi-memory/memory_grow.wast",
                    '(module (func (export "f") (result i32) (i32.const 1)))\n'
